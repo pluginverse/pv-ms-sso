@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-07
+
 ### Fixed
 
 - Enforce local-session hand-off eligibility in `bridge_start`, `bridge_prove`, and `bridge_complete` (not only `login_redirect`), preventing one-site accounts from opening a hub session directly.

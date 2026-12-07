@@ -3,7 +3,7 @@ Tags: multisite, sso, single sign-on, saml, login
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 0.1.0
+Stable tag: 0.1.1
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -66,6 +66,17 @@ Two-factor runs on the site where you sign in, before any hand-over. A two-facto
 3. External single sign-on (SAML) settings.
 
 == Changelog ==
+
+= 0.1.1 =
+Fixed:
+
+* Enforce local-session hand-off eligibility in `bridge_start`, `bridge_prove`, and `bridge_complete` (not only `login_redirect`), preventing one-site accounts from opening a hub session directly.
+* Enforce the 60-second maximum ticket lifetime (`exp - iat`) during ticket verification in `TicketSigner::verify()`.
+* Validate SAML responses before claiming the pending `AuthnRequest` atomically in `pv_wpms_sso_jti`, so invalid or wrong-key POSTs cannot burn a live request and concurrent replays cannot both succeed.
+* Establish the identity-site session when a valid SAML login is refused by a client site's destination scope, matching `pv_wpms_sso/saml_login` while still denying client access.
+* Pass `client_blog_id` through `rest_url()` in the session probe and evaluate shared-origin subdirectory sites against the requested site (or all matching trusting sites on that origin when omitted).
+* Reject same-host protocol-relative URLs and query-only or fragment-only targets in `RedirectGuard`.
+* Preserve validated `pv_wpms_sso_checked` and `redirect_to` query parameters on `wp-login.php`'s `login_post` form action without disturbing query parameters added by other plugins, so failed password submissions keep SSO state and the requested destination.
 
 = 0.1.0 =
 * Initial release.
