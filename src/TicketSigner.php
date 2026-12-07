@@ -67,6 +67,10 @@ final class TicketSigner {
 			throw InvalidTicketException::forReason( InvalidTicketException::REASON_EXPIRED ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception text is handled at its output boundary.
 		}
 
+		if ( $ticket->expiresAt < $ticket->issuedAt || $ticket->expiresAt > $ticket->issuedAt + self::TICKET_TTL_SECONDS ) {
+			throw InvalidTicketException::forReason( InvalidTicketException::REASON_MALFORMED, 'ticket lifetime exceeds maximum TTL' ); // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Exception text is handled at its output boundary.
+		}
+
 		return $ticket;
 	}
 

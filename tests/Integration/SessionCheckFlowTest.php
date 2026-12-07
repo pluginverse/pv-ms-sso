@@ -17,7 +17,14 @@ use WP_REST_Request;
 final class SessionCheckFlowTest extends JourneyFixture {
 
 	public function tearDown(): void {
-		unset( $_GET[ SessionCheck::RESULT_PARAM ] );
+		unset(
+			$_GET[ SessionCheck::RESULT_PARAM ],
+			$_GET['redirect_to'],
+			$_GET['loggedout'],
+			$_GET['reauth'],
+			$_GET[ LoginScreen::ERROR_PARAM ]
+		);
+		remove_filter( 'site_url', [ LoginScreen::class, 'filterLoginPostUrl' ], 20 );
 		parent::tearDown();
 	}
 
@@ -136,5 +143,154 @@ final class SessionCheckFlowTest extends JourneyFixture {
 		$html = $this->renderedLoginScreen( '' );
 		self::assertStringContainsString( 'id="pv-wpms-sso-button"', $html );
 		self::assertStringContainsString( 'data-probe-url', $html );
+		self::assertStringContainsString( 'client_blog_id=' . $this->sites['Southmountain'], $html );
+	}
+
+	public function testLoginPostUrlPreservesSsoStateAndRedirectToAcrossOtherPluginQueryStrings(): void {
+		$this->enter( 'Southmountain' );
+		$destination = admin_url( 'edit.php?post_type=page&paged=2' );
+		$_GET[ SessionCheck::RESULT_PARAM ] = SessionCheck::RESULT_NONE;
+		$_GET['redirect_to']                = wp_slash( $destination );
+		$_GET['loggedout']                  = 'true';
+		$_GET['reauth']                     = '1';
+		$_GET[ LoginScreen::ERROR_PARAM ]   = 'access_denied';
+
+		$beforeFilter = static function ( string $url, string $path, ?string $scheme ): string {
+			if ( 'login_post' === $scheme ) {
+				return $url . ( str_contains( $url, '?' ) ? '&' : '?' ) . 'pbhs_key';
+			}
+			return $url;
+		};
+		$afterFilter = static function ( string $url, string $path, ?string $scheme ): string {
+			if ( 'login_post' === $scheme ) {
+				return add_query_arg( 'after_param', '1', $url );
+			}
+			return $url;
+		};
+		add_filter( 'site_url', $beforeFilter, 10, 3 );
+		add_filter( 'site_url', $afterFilter, 30, 3 );
+
+		try {
+			do_action( 'login_form_login' );
+			$actionUrl = site_url( 'wp-login.php', 'login_post' );
+
+			parse_str( (string) parse_url( $actionUrl, PHP_URL_QUERY ), $arguments );
+			self::assertArrayHasKey( 'pbhs_key', $arguments );
+			self::assertSame( SessionCheck::RESULT_NONE, $arguments[ SessionCheck::RESULT_PARAM ] ?? null );
+			self::assertSame( $destination, $arguments['redirect_to'] ?? null );
+			self::assertSame( '1', $arguments['after_param'] ?? null );
+			self::assertArrayNotHasKey( 'loggedout', $arguments );
+			self::assertArrayNotHasKey( 'reauth', $arguments );
+			self::assertArrayNotHasKey( LoginScreen::ERROR_PARAM, $arguments );
+		} finally {
+			remove_filter( 'site_url', $beforeFilter, 10 );
+			remove_filter( 'site_url', $afterFilter, 30 );
+		}
+	}
+
+	public function testLoginPostUrlHandlesEmptyTrailingQuestionMarkAndDoesNotOverwriteExistingRedirectTo(): void {
+		$this->enter( 'Southmountain' );
+		$_GET[ SessionCheck::RESULT_PARAM ] = SessionCheck::RESULT_NONE;
+		$_GET['redirect_to']                = admin_url();
+
+		$emptyKeyFilter = static fn ( string $url, string $path, ?string $scheme ): string => 'login_post' === $scheme ? $url . '?' : $url;
+		add_filter( 'site_url', $emptyKeyFilter, 10, 3 );
+
+		try {
+			do_action( 'login_form_login' );
+			$actionUrl = site_url( 'wp-login.php', 'login_post' );
+			self::assertStringNotContainsString( '?&', $actionUrl );
+			parse_str( (string) parse_url( $actionUrl, PHP_URL_QUERY ), $arguments );
+			self::assertSame( SessionCheck::RESULT_NONE, $arguments[ SessionCheck::RESULT_PARAM ] ?? null );
+			self::assertSame( admin_url(), $arguments['redirect_to'] ?? null );
+		} finally {
+			remove_filter( 'site_url', $emptyKeyFilter, 10 );
+		}
+
+		$customRedirect = get_site_url( $this->sites['Southmountain'], '/custom/' );
+		$otherRedirectFilter = static fn ( string $url, string $path, ?string $scheme ): string => 'login_post' === $scheme
+			? add_query_arg( 'redirect_to', rawurlencode( $customRedirect ), $url )
+			: $url;
+		add_filter( 'site_url', $otherRedirectFilter, 10, 3 );
+
+		try {
+			$actionUrl = site_url( 'wp-login.php', 'login_post' );
+			parse_str( (string) parse_url( $actionUrl, PHP_URL_QUERY ), $arguments );
+			self::assertSame( $customRedirect, $arguments['redirect_to'] ?? null );
+			self::assertSame( SessionCheck::RESULT_NONE, $arguments[ SessionCheck::RESULT_PARAM ] ?? null );
+		} finally {
+			remove_filter( 'site_url', $otherRedirectFilter, 10 );
+		}
+	}
+
+	public function testLoginPostUrlLeavesOtherSchemesPathsBlogsUntrustedTargetsAndDisabledNetworksUntouched(): void {
+		$this->enter( 'Southmountain' );
+		$_GET[ SessionCheck::RESULT_PARAM ] = SessionCheck::RESULT_NONE;
+		$_GET['redirect_to']                = 'https://evil.example.test/phish';
+
+		do_action( 'login_form_login' );
+
+		// Untrusted redirect_to is omitted while valid checked state remains.
+		$actionUrl = site_url( 'wp-login.php', 'login_post' );
+		parse_str( (string) parse_url( $actionUrl, PHP_URL_QUERY ), $arguments );
+		self::assertSame( SessionCheck::RESULT_NONE, $arguments[ SessionCheck::RESULT_PARAM ] ?? null );
+		self::assertArrayNotHasKey( 'redirect_to', $arguments );
+
+		// Other schemes, paths, and blogs are never modified.
+		self::assertStringNotContainsString( SessionCheck::RESULT_PARAM, site_url( 'wp-login.php', 'login' ) );
+		self::assertStringNotContainsString( SessionCheck::RESULT_PARAM, site_url( 'wp-login.php?action=register', 'login_post' ) );
+		self::assertStringNotContainsString( SessionCheck::RESULT_PARAM, site_url( 'wp-login.php?action=confirm_admin_email', 'login_post' ) );
+		self::assertStringNotContainsString( SessionCheck::RESULT_PARAM, site_url( 'wp-login.php?action=postpass', 'login_post' ) );
+		self::assertStringNotContainsString( SessionCheck::RESULT_PARAM, get_site_url( $this->sites['Hub'], 'wp-login.php', 'login_post' ) );
+
+		// Disabled network does not register the site_url filter.
+		remove_filter( 'site_url', [ LoginScreen::class, 'filterLoginPostUrl' ], 20 );
+		Settings::save( get_current_network_id(), [ 'enabled' => false ] );
+		$_GET['redirect_to'] = admin_url();
+		do_action( 'login_form_login' );
+		self::assertFalse( has_filter( 'site_url', [ LoginScreen::class, 'filterLoginPostUrl' ] ) );
+		self::assertStringNotContainsString( SessionCheck::RESULT_PARAM, site_url( 'wp-login.php', 'login_post' ) );
+	}
+
+	public function testFailedPostRoundTripKeepsHintButtonAndDestination(): void {
+		$this->enter( 'Southmountain' );
+		$destination = admin_url( 'edit.php' );
+		$token       = SessionCheck::storeHint( new Ticket(
+			issuerBlogId: $this->sites['Hub'], audienceBlogId: $this->sites['Southmountain'], userId: $this->users['Alex'],
+			userLogin: 'alex', userEmail: 'alex@example.test', displayName: 'Alex Rivera',
+			avatarUrl: '', state: 'check-state', ticketId: 'jti-post', issuedAt: time(), expiresAt: time() + 60,
+		) );
+
+		$_GET[ SessionCheck::RESULT_PARAM ] = $token;
+		$_GET['redirect_to']                = $destination;
+		do_action( 'login_form_login' );
+
+		$postActionUrl = site_url( 'wp-login.php', 'login_post' );
+		parse_str( (string) parse_url( $postActionUrl, PHP_URL_QUERY ), $postQuery );
+
+		// Simulate the browser POSTing to the form action and wp-login.php re-rendering on error.
+		$_GET[ SessionCheck::RESULT_PARAM ] = $postQuery[ SessionCheck::RESULT_PARAM ] ?? '';
+		$_GET['redirect_to']                = $postQuery['redirect_to'] ?? '';
+
+		ob_start();
+		LoginScreen::render();
+		$html = (string) ob_get_clean();
+
+		self::assertStringContainsString( 'Continue as Alex Rivera', $html );
+		self::assertStringContainsString( 'redirect_to=' . $destination, $html );
+		self::assertSame( $postActionUrl, site_url( 'wp-login.php', 'login_post' ) );
+	}
+
+	public function testIdentitySiteLoginPostPreservesAuthorizeRedirectTo(): void {
+		$this->enter( 'Hub' );
+		$authorizeUrl        = rest_url( 'pv-wpms-sso/v1/authorize' ) . '?client_blog_id=' . $this->sites['Southmountain'] . '&state=abc123';
+		$_GET['redirect_to'] = $authorizeUrl;
+
+		do_action( 'login_form_login' );
+		$actionUrl = site_url( 'wp-login.php', 'login_post' );
+
+		parse_str( (string) parse_url( $actionUrl, PHP_URL_QUERY ), $arguments );
+		self::assertSame( $authorizeUrl, $arguments['redirect_to'] ?? null );
+		self::assertArrayNotHasKey( SessionCheck::RESULT_PARAM, $arguments );
 	}
 }

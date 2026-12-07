@@ -164,6 +164,10 @@ final class SessionCheck {
 		return $token;
 	}
 
+	public static function isValidResult( string $value ): bool {
+		return self::RESULT_NONE === $value || 1 === preg_match( '/^[a-f0-9]{32}$/D', $value );
+	}
+
 	/** @return array{display_name: string, avatar_url: string}|null */
 	public static function hint( string $token ): ?array {
 		if ( 1 !== preg_match( '/^[a-f0-9]{32}$/D', $token ) ) {

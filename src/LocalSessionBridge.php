@@ -34,7 +34,7 @@ final class LocalSessionBridge {
 			return $redirectTo;
 		}
 		$hubBlogId = ClientFlow::idpBlogIdForThisSite();
-		if ( ! self::userMayHandOff( $user, $sourceBlogId, $hubBlogId ) ) {
+		if ( ! self::userMayHandOff( $user, $sourceBlogId, get_current_network_id(), $hubBlogId ) ) {
 			return $redirectTo;
 		}
 		$url = self::loginUrl( $hubBlogId, [
@@ -51,17 +51,21 @@ final class LocalSessionBridge {
 	 * Decision 0011: only accounts that can plausibly reach another site leave
 	 * their site after a local login. Site-local users never depend on the hub.
 	 */
-	private static function userMayHandOff( WP_User $user, int $sourceBlogId, int $hubBlogId ): bool {
-		$eligible = self::isSuperAdminUnderHub( $user, $hubBlogId )
-			|| ( Settings::SCOPE_SUPER_ADMINS !== Settings::scope() && count( get_blogs_of_user( $user->ID ) ) > 1 );
+	private static function userMayHandOff( WP_User $user, int $sourceBlogId, int $sourceNetworkId, int $hubBlogId ): bool {
+		$eligible = self::isSuperAdminUnderHub( $user, $sourceNetworkId, $hubBlogId )
+			|| ( Settings::SCOPE_SUPER_ADMINS !== Settings::scope( $sourceNetworkId ) && count( get_blogs_of_user( $user->ID ) ) > 1 );
 
 		/** Filter whether a completed local login is handed off to the identity site. */
 		return (bool) apply_filters( self::HAND_OFF_FILTER, $eligible, $user, $sourceBlogId );
 	}
 
-	/** Super admin status is per network: check every network that uses this hub. */
-	private static function isSuperAdminUnderHub( WP_User $user, int $hubBlogId ): bool {
-		if ( is_super_admin( $user->ID ) ) {
+	/** Super admin status is per network: check the source network and every enabled network using this hub. */
+	private static function isSuperAdminUnderHub( WP_User $user, int $sourceNetworkId, int $hubBlogId ): bool {
+		if ( get_current_network_id() === $sourceNetworkId && is_super_admin( $user->ID ) ) {
+			return true;
+		}
+		if ( isset( $GLOBALS['super_admins'] ) && is_array( $GLOBALS['super_admins'] )
+			&& in_array( $user->user_login, $GLOBALS['super_admins'], true ) ) {
 			return true;
 		}
 		$networkIds = get_networks( [ 'fields' => 'ids' ] );
@@ -97,17 +101,19 @@ final class LocalSessionBridge {
 
 	/** @return array{state:string,expires_at:int,redirect_to:string}|WP_Error */
 	public static function begin( int $sourceBlogId, int $expectedUserId, string $returnTo ): array|WP_Error {
-		if ( $sourceBlogId === get_current_blog_id() || 0 === TrustPolicy::trustedClientNetworkId( $sourceBlogId )
-			|| ! get_userdata( $expectedUserId ) || ! RedirectGuard::destinationAllowed( $returnTo, get_site_url( $sourceBlogId ) ) ) {
+		$hubBlogId = get_current_blog_id();
+		$sourceNetworkId = TrustPolicy::trustedClientNetworkId( $sourceBlogId );
+		$user = get_userdata( $expectedUserId );
+		if ( $sourceBlogId === $hubBlogId || 0 === $sourceNetworkId || ! $user instanceof WP_User
+			|| ! self::userMayHandOff( $user, $sourceBlogId, $sourceNetworkId, $hubBlogId )
+			|| ! RedirectGuard::destinationAllowed( $returnTo, get_site_url( $sourceBlogId ) ) ) {
 			return self::error();
 		}
 		$state = bin2hex( random_bytes( 32 ) );
 		$expiresAt = time() + self::LIFETIME_SECONDS;
 		$returnTo = '' === $returnTo ? get_site_url( $sourceBlogId ) . '/wp-admin/' : $returnTo;
 		$sourceUrl = get_site_url( $sourceBlogId );
-		if ( str_starts_with( $returnTo, '//' ) ) {
-			$returnTo = wp_parse_url( $sourceUrl, PHP_URL_SCHEME ) . ':' . $returnTo;
-		} elseif ( str_starts_with( $returnTo, '/' ) ) {
+		if ( str_starts_with( $returnTo, '/' ) ) {
 			$port = wp_parse_url( $sourceUrl, PHP_URL_PORT );
 			$returnTo = wp_parse_url( $sourceUrl, PHP_URL_SCHEME ) . '://' . wp_parse_url( $sourceUrl, PHP_URL_HOST )
 				. ( null !== $port ? ':' . $port : '' ) . $returnTo;
@@ -121,7 +127,7 @@ final class LocalSessionBridge {
 			'expires_at' => $expiresAt,
 		], self::LIFETIME_SECONDS );
 		return [ 'state' => $state, 'expires_at' => $expiresAt, 'redirect_to' => self::loginUrl( $sourceBlogId, [
-			'pv_wpms_sso' => 'bridge_prove', 'hub_blog_id' => get_current_blog_id(), 'state' => $state,
+			'pv_wpms_sso' => 'bridge_prove', 'hub_blog_id' => $hubBlogId, 'state' => $state,
 		] ) ];
 	}
 
@@ -140,14 +146,15 @@ final class LocalSessionBridge {
 			return self::error();
 		}
 		$user = get_userdata( $cookieUserId );
-		if ( ! $user instanceof WP_User ) {
+		if ( ! $user instanceof WP_User || ! self::userMayHandOff( $user, $sourceBlogId, get_current_network_id(), $hubBlogId ) ) {
 			return self::error();
 		}
+		$issuedAt = time();
 		$ticket = new Ticket(
 			issuerBlogId: $sourceBlogId, audienceBlogId: $hubBlogId, userId: $user->ID,
 			userLogin: $user->user_login, userEmail: $user->user_email, displayName: $user->display_name,
 			avatarUrl: '', state: $state, ticketId: bin2hex( random_bytes( 16 ) ),
-			issuedAt: time(), expiresAt: time() + TicketSigner::TICKET_TTL_SECONDS,
+			issuedAt: $issuedAt, expiresAt: $issuedAt + TicketSigner::TICKET_TTL_SECONDS,
 		);
 		return TicketSigner::issue( $ticket, self::proofKey( $hubBlogId ) );
 	}
@@ -158,18 +165,21 @@ final class LocalSessionBridge {
 			return self::error();
 		}
 		$transaction = self::transaction( $state );
-		if ( null === $transaction || 0 === TrustPolicy::trustedClientNetworkId( $transaction['source_blog_id'] ) ) {
+		$sourceNetworkId = null === $transaction ? 0 : TrustPolicy::trustedClientNetworkId( $transaction['source_blog_id'] );
+		if ( null === $transaction || 0 === $sourceNetworkId ) {
 			return self::error();
 		}
+		$hubBlogId = get_current_blog_id();
 		try {
-			$ticket = TicketSigner::verify( $proof, self::proofKey( get_current_blog_id() ), time() );
+			$ticket = TicketSigner::verify( $proof, self::proofKey( $hubBlogId ), time() );
 		} catch ( InvalidTicketException | \JsonException $exception ) {
 			return self::error();
 		}
 		$user = get_userdata( $ticket->userId );
-		if ( $ticket->issuerBlogId !== $transaction['source_blog_id'] || $ticket->audienceBlogId !== get_current_blog_id()
+		if ( $ticket->issuerBlogId !== $transaction['source_blog_id'] || $ticket->audienceBlogId !== $hubBlogId
 			|| $ticket->userId !== $transaction['user_id'] || ! hash_equals( $state, $ticket->state )
 			|| ! $user instanceof WP_User || ! hash_equals( $user->user_login, $ticket->userLogin )
+			|| ! self::userMayHandOff( $user, $transaction['source_blog_id'], $sourceNetworkId, $hubBlogId )
 			|| ! RedirectGuard::destinationAllowed( $transaction['return_to'], get_site_url( $transaction['source_blog_id'] ) ) ) {
 			return self::error();
 		}

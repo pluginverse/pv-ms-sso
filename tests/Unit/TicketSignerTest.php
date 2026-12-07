@@ -91,6 +91,28 @@ final class TicketSignerTest extends TestCase {
 		TicketSigner::verify( $token, self::SIGNING_KEY, now: $now );
 	}
 
+	public function testTicketExceedingMaximumLifetimeIsRejected(): void {
+		$issuedAt = 1_000_000;
+		$ticket   = $this->buildTicket( issuedAt: $issuedAt, expiresAt: $issuedAt + 31_536_000 );
+		$token    = TicketSigner::issue( $ticket, self::SIGNING_KEY );
+
+		$this->expectException( InvalidTicketException::class );
+		$this->expectExceptionMessage( InvalidTicketException::REASON_MALFORMED );
+
+		TicketSigner::verify( $token, self::SIGNING_KEY, now: $issuedAt + 3600 );
+	}
+
+	public function testTicketWithExpiryBeforeIssuedAtIsRejected(): void {
+		$now    = 1_000_000;
+		$ticket = $this->buildTicket( issuedAt: $now + 50, expiresAt: $now + 10 );
+		$token  = TicketSigner::issue( $ticket, self::SIGNING_KEY );
+
+		$this->expectException( InvalidTicketException::class );
+		$this->expectExceptionMessage( InvalidTicketException::REASON_MALFORMED );
+
+		TicketSigner::verify( $token, self::SIGNING_KEY, now: $now );
+	}
+
 	public function testGarbageTokenIsMalformed(): void {
 		$this->expectException( InvalidTicketException::class );
 

@@ -33,6 +33,26 @@ final class RedirectGuardTest extends TestCase {
 		);
 	}
 
+	public function testProtocolRelativeSameHostIsRejected(): void {
+		self::assertFalse(
+			RedirectGuard::destinationAllowed( '//shop.example.net/wp-admin/', 'https://shop.example.net' )
+		);
+		self::assertFalse(
+			RedirectGuard::destinationAllowed( '///shop.example.net/wp-admin/', 'https://shop.example.net' )
+		);
+		self::assertFalse(
+			RedirectGuard::destinationAllowed( '/\\shop.example.net/wp-admin/', 'https://shop.example.net' )
+		);
+	}
+
+	public function testQueryOnlyFragmentOnlyAndUnrootedRelativeTargetsAreRejected(): void {
+		self::assertFalse( RedirectGuard::destinationAllowed( '?x', 'https://shop.example.net' ) );
+		self::assertFalse( RedirectGuard::destinationAllowed( '#section', 'https://shop.example.net' ) );
+		self::assertFalse( RedirectGuard::destinationAllowed( 'wp-admin/', 'https://shop.example.net' ) );
+		self::assertTrue( RedirectGuard::destinationAllowed( '', 'https://shop.example.net' ) );
+		self::assertTrue( RedirectGuard::destinationAllowed( '/wp-admin/edit.php?post_type=page', 'https://shop.example.net' ) );
+	}
+
 	public function testJavascriptSchemeIsRejected(): void {
 		self::assertFalse(
 			RedirectGuard::destinationAllowed( 'javascript:alert(1)', 'https://shop.example.net' )
@@ -71,6 +91,9 @@ final class RedirectGuardTest extends TestCase {
 	public function testUrlMatchesSiteHostRejectsNonHttpScheme(): void {
 		self::assertFalse(
 			RedirectGuard::urlMatchesSiteHost( 'javascript://localhost/x', 'http://localhost' )
+		);
+		self::assertFalse(
+			RedirectGuard::urlMatchesSiteHost( '//localhost/foo/wp-login.php', 'http://localhost/foo' )
 		);
 	}
 

@@ -14,6 +14,12 @@ use WP_Error;
 /** @group SSO-001 */
 final class LocalSessionBridgeTest extends JourneyFixture {
 
+	public function setUp(): void {
+		parent::setUp();
+		add_user_to_blog( $this->sites['Northcoast'], $this->users['Alex'], 'editor' );
+		add_user_to_blog( $this->sites['Southmountain'], $this->users['Alex'], 'editor' );
+	}
+
 	private function beginFlow(): array {
 		$this->enter( 'Hub' );
 		return LocalSessionBridge::begin( $this->sites['Northcoast'], $this->users['Alex'], get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/edit.php' );
@@ -264,5 +270,39 @@ final class LocalSessionBridgeTest extends JourneyFixture {
 		update_blog_details( $this->sites['Northcoast'], [ 'archived' => 1 ] );
 		$this->enter( 'Hub' );
 		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $proof ) );
+	}
+
+	/** @group SSO-009 */
+	public function testSiteLocalMemberCannotBeginHubHandOffDirectly(): void {
+		add_user_to_blog( $this->sites['Northcoast'], $this->users['Casey'], 'editor' );
+		$this->enter( 'Hub' );
+		self::assertInstanceOf(
+			WP_Error::class,
+			LocalSessionBridge::begin( $this->sites['Northcoast'], $this->users['Casey'], get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/' )
+		);
+	}
+
+	/** @group SSO-009 */
+	public function testLosingMultiSiteEligibilityBeforeCompletionRefusesHubHandOff(): void {
+		$transaction = $this->beginFlow();
+		$proof = $this->proveFlow( $transaction );
+		remove_user_from_blog( $this->users['Alex'], $this->sites['Southmountain'] );
+		$this->enter( 'Hub' );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $proof ) );
+	}
+
+	/** @group SSO-009 */
+	public function testPlatformFilterControlsDirectHubBegin(): void {
+		add_user_to_blog( $this->sites['Northcoast'], $this->users['Casey'], 'editor' );
+		$this->enter( 'Hub' );
+		add_filter( LocalSessionBridge::HAND_OFF_FILTER, '__return_true' );
+		$allowed = LocalSessionBridge::begin( $this->sites['Northcoast'], $this->users['Casey'], get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/' );
+		remove_filter( LocalSessionBridge::HAND_OFF_FILTER, '__return_true' );
+		self::assertIsArray( $allowed );
+
+		add_filter( LocalSessionBridge::HAND_OFF_FILTER, '__return_false' );
+		$denied = LocalSessionBridge::begin( $this->sites['Northcoast'], $this->users['Alex'], get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/' );
+		remove_filter( LocalSessionBridge::HAND_OFF_FILTER, '__return_false' );
+		self::assertInstanceOf( WP_Error::class, $denied );
 	}
 }

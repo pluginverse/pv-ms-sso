@@ -152,8 +152,9 @@ final class SamlProvider {
 	 * the dashboard (IdP-local start). The wrapper sets the cookies and sends
 	 * the redirect.
 	 *
-	 * @return array{user_id: int, redirect_url: string, client_blog_id?: int} user_id 0 with an
-	 *         error-carrying redirect_url on any failure.
+	 * @return array{user_id: int, redirect_url: string, client_blog_id?: int} user_id 0 when SAML
+	 *         authentication itself failed; the authenticated user_id once the identity-site
+	 *         login succeeded (even when destination scope refuses a client ticket).
 	 */
 	public static function processSamlResponse( string $base64Response ): array {
 		try {
@@ -163,7 +164,7 @@ final class SamlProvider {
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
 		}
 
-		// Replay closure: the response must answer a request we issued.
+		// Replay closure: the response must answer an unexpired request we issued.
 		$documentElement = $response->getXMLDocument()->documentElement;
 		$inResponseTo    = $documentElement instanceof \DOMElement ? $documentElement->getAttribute( 'InResponseTo' ) : '';
 		$requestKey      = self::REQUEST_TRANSIENT_PREFIX . $inResponseTo;
@@ -172,7 +173,13 @@ final class SamlProvider {
 		if ( '' === $inResponseTo || ! is_array( $requestPayload ) ) {
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
 		}
-		delete_transient( $requestKey );
+
+		$expiresAt = is_int( $requestPayload['expires_at'] ?? null ) ? $requestPayload['expires_at'] : 0;
+		if ( $expiresAt <= time() ) {
+			delete_transient( $requestKey );
+
+			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
+		}
 
 		if ( ! $response->isValid( $inResponseTo ) ) {
 			/** Keep the reason visible to admins in the debug log, never to the browser. */
@@ -180,6 +187,16 @@ final class SamlProvider {
 
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
 		}
+
+		// Claim atomically only after cryptographic validation succeeds, so an
+		// unsigned or wrong-key POST cannot burn a pending request and concurrent
+		// copies of a valid response cannot both pass.
+		if ( ! JtiTable::claimTicketId( 'saml-req:' . $inResponseTo, $expiresAt ) ) {
+			delete_transient( $requestKey );
+
+			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
+		}
+		delete_transient( $requestKey );
 
 		$emailAddress = UserMapping::emailAddressFromAssertion(
 			$response->getNameId(),
@@ -209,11 +226,30 @@ final class SamlProvider {
 
 		if ( null !== $storedClientBlogId && $storedClientBlogId > 0 ) {
 			$clientNetworkId = TrustPolicy::trustedClientNetworkId( $storedClientBlogId );
-			if ( 0 === $clientNetworkId || ! TrustPolicy::userPassesClientScope( $userId, $storedClientBlogId, $clientNetworkId ) ) {
+			if ( 0 === $clientNetworkId ) {
+				$clientSiteUrl = get_site_url( $storedClientBlogId );
+				if ( '' === $clientSiteUrl ) {
+					return [
+						'user_id'      => $userId,
+						'redirect_url' => self::loginErrorUrl( wp_login_url(), AuthorizeEndpoint::ERROR_UNTRUSTED_CLIENT ),
+					];
+				}
+
 				return [
-					'user_id'      => 0,
+					'user_id'        => $userId,
 					'client_blog_id' => $storedClientBlogId,
-					'redirect_url' => self::loginErrorUrl(
+					'redirect_url'   => self::loginErrorUrl(
+						$clientSiteUrl . '/wp-login.php',
+						AuthorizeEndpoint::ERROR_UNTRUSTED_CLIENT
+					),
+				];
+			}
+
+			if ( ! TrustPolicy::userPassesClientScope( $userId, $storedClientBlogId, $clientNetworkId ) ) {
+				return [
+					'user_id'        => $userId,
+					'client_blog_id' => $storedClientBlogId,
+					'redirect_url'   => self::loginErrorUrl(
 						self::clientLoginUrl( $storedClientBlogId ),
 						AuthorizeEndpoint::ERROR_ACCESS_DENIED
 					),

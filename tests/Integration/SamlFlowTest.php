@@ -205,7 +205,7 @@ final class SamlFlowTest extends WP_UnitTestCase {
 	public function testAcsRejectsWrongSigningKey(): void {
 		$this->becomeIdpSite();
 
-		$requestId = $this->startRequestForClient();
+		$requestId    = $this->startRequestForClient();
 		$samlResponse = $this->buildSignedResponse(
 			$requestId,
 			'wrong.key@example.org',
@@ -218,7 +218,64 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		self::assertSame( 0, $result['user_id'] );
 		self::assertStringContainsString( SamlProvider::ERROR_INVALID_RESPONSE, $result['redirect_url'] );
 
+		// A wrong-key POST must not burn the legitimate pending AuthnRequest.
+		self::assertIsArray( get_transient( 'pv_wpms_sso_saml_req_' . $requestId ) );
+		$validResponse = $this->buildSignedResponse( $requestId, 'real.user@example.org' );
+		$validResult   = SamlProvider::processSamlResponse( $validResponse );
+		self::assertGreaterThan( 0, $validResult['user_id'] );
+		self::assertStringContainsString( 'ticket=', $validResult['redirect_url'] );
+
 		restore_current_blog();
+	}
+
+	public function testAcsAtomicClaimBlocksReplayEvenIfTransientRestored(): void {
+		$this->becomeIdpSite();
+
+		$requestId = $this->startRequestForClient();
+		$stored    = get_transient( 'pv_wpms_sso_saml_req_' . $requestId );
+		$response  = $this->buildSignedResponse( $requestId, 'atomic.replay@example.org' );
+
+		$first = SamlProvider::processSamlResponse( $response );
+		self::assertGreaterThan( 0, $first['user_id'] );
+
+		set_transient( 'pv_wpms_sso_saml_req_' . $requestId, $stored, 600 );
+		$second = SamlProvider::processSamlResponse( $response );
+		self::assertSame( 0, $second['user_id'] );
+		self::assertStringContainsString( SamlProvider::ERROR_INVALID_RESPONSE, $second['redirect_url'] );
+
+		restore_current_blog();
+	}
+
+	/** @group SAML-002 */
+	public function testAcsScopeDenialEstablishesIdentityUserWhileRefusingClient(): void {
+		$memberUserId = self::factory()->user->create(
+			[
+				'user_login' => 'saml_scoped_out',
+				'user_email' => 'scoped.out@example.org',
+			]
+		);
+		Settings::save(
+			get_current_network_id(),
+			[ 'enabled' => true, 'idp_blog_id' => 0, 'scope' => Settings::SCOPE_SUPER_ADMINS ]
+		);
+
+		$firedUserIds = [];
+		$listener     = static function ( int $userId ) use ( &$firedUserIds ): void {
+			$firedUserIds[] = $userId;
+		};
+		add_action( 'pv_wpms_sso/saml_login', $listener );
+
+		$this->becomeIdpSite();
+		$samlResponse = $this->buildSignedResponse( $this->startRequestForClient(), 'scoped.out@example.org' );
+		$result       = SamlProvider::processSamlResponse( $samlResponse );
+		restore_current_blog();
+		remove_action( 'pv_wpms_sso/saml_login', $listener );
+
+		self::assertSame( [ $memberUserId ], $firedUserIds );
+		self::assertSame( $memberUserId, $result['user_id'] );
+		self::assertSame( $this->clientBlogId, $result['client_blog_id'] ?? null );
+		self::assertStringContainsString( 'pv_wpms_sso_error=access_denied', $result['redirect_url'] );
+		self::assertStringNotContainsString( 'ticket=', $result['redirect_url'] );
 	}
 
 	public function testAcsRejectsForeignAudience(): void {

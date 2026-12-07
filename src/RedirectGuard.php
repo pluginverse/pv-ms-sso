@@ -52,6 +52,14 @@ final class RedirectGuard {
 	 * @param array<int, string> $extraAllowedHosts lowercase "host" or "host:port" entries
 	 */
 	public static function destinationAllowed( string $destinationUrl, string $siteUrl, array $extraAllowedHosts = [] ): bool {
+		if ( '' === $destinationUrl ) {
+			return true;
+		}
+
+		if ( str_starts_with( $destinationUrl, '//' ) || str_starts_with( $destinationUrl, '/\\' ) ) {
+			return false;
+		}
+
 		$destinationParts = parse_url( $destinationUrl ); // phpcs:ignore WordPress.WP.AlternativeFunctions.parse_url_parse_url -- Pure and unit-tested without WordPress; PHP 8.2 parses consistently.
 
 		if ( ! is_array( $destinationParts ) ) {
@@ -65,10 +73,10 @@ final class RedirectGuard {
 			$path = $destinationParts['path'] ?? '';
 
 			return ! isset( $destinationParts['scheme'] )
-				&& ( '' === $path || str_starts_with( $path, '/' ) );
+				&& str_starts_with( $path, '/' );
 		}
 
-		if ( isset( $destinationParts['scheme'] ) && ! in_array( strtolower( $destinationParts['scheme'] ), [ 'http', 'https' ], true ) ) {
+		if ( ! isset( $destinationParts['scheme'] ) || ! in_array( strtolower( $destinationParts['scheme'] ), [ 'http', 'https' ], true ) ) {
 			return false;
 		}
 
@@ -99,7 +107,7 @@ final class RedirectGuard {
 			return false;
 		}
 
-		if ( isset( $candidateParts['scheme'] ) && ! in_array( strtolower( $candidateParts['scheme'] ), [ 'http', 'https' ], true ) ) {
+		if ( ! isset( $candidateParts['scheme'] ) || ! in_array( strtolower( $candidateParts['scheme'] ), [ 'http', 'https' ], true ) ) {
 			return false;
 		}
 

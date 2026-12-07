@@ -171,6 +171,38 @@ final class SsoFlowTest extends WP_UnitTestCase {
 		restore_current_blog();
 	}
 
+	public function testSessionProbeResolvesSharedOriginSubsiteMembership(): void {
+		$otherClientBlogId = self::factory()->blog->create( [ 'path' => '/other-client/' ] );
+		Settings::save( get_current_network_id(), [ 'scope' => Settings::SCOPE_SITE_MEMBERS ] );
+		remove_user_from_blog( $this->plainUserId, get_main_site_id( get_current_network_id() ) );
+		add_user_to_blog( $this->clientBlogId, $this->plainUserId, 'editor' );
+
+		$this->becomeIdpWithUser( $this->plainUserId );
+		$sharedOrigin = 'http://' . WP_TESTS_DOMAIN;
+
+		$memberSubsiteRequest = new WP_REST_Request( 'GET', '/pv-wpms-sso/v1/session' );
+		$memberSubsiteRequest->set_header( 'Origin', $sharedOrigin );
+		$memberSubsiteRequest->set_param( 'client_blog_id', $this->clientBlogId );
+		self::assertTrue( (bool) ( (array) SessionEndpoint::handleRequest( $memberSubsiteRequest )->get_data() )['authenticated'] );
+
+		$otherSubsiteRequest = new WP_REST_Request( 'GET', '/pv-wpms-sso/v1/session' );
+		$otherSubsiteRequest->set_header( 'Origin', $sharedOrigin );
+		$otherSubsiteRequest->set_param( 'client_blog_id', $otherClientBlogId );
+		self::assertFalse( (bool) ( (array) SessionEndpoint::handleRequest( $otherSubsiteRequest )->get_data() )['authenticated'] );
+
+		$omittedBlogIdRequest = new WP_REST_Request( 'GET', '/pv-wpms-sso/v1/session' );
+		$omittedBlogIdRequest->set_header( 'Origin', $sharedOrigin );
+		self::assertTrue( (bool) ( (array) SessionEndpoint::handleRequest( $omittedBlogIdRequest )->get_data() )['authenticated'] );
+
+		$foreignOriginRequest = new WP_REST_Request( 'GET', '/pv-wpms-sso/v1/session' );
+		$foreignOriginRequest->set_header( 'Origin', 'https://evil.example.net' );
+		$foreignOriginRequest->set_param( 'client_blog_id', $this->clientBlogId );
+		self::assertFalse( (bool) ( (array) SessionEndpoint::handleRequest( $foreignOriginRequest )->get_data() )['authenticated'] );
+
+		restore_current_blog();
+		wp_delete_site( $otherClientBlogId );
+	}
+
 	/**
 	 * @group SSO-001
 	 * @dataProvider probeOrigins

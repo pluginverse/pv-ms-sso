@@ -109,6 +109,7 @@ add_filter( 'login_redirect', [ LocalSessionBridge::class, 'filterLoginRedirect'
 add_action( 'login_init', [ ClientFlow::class, 'handleRequest' ] );
 add_action( 'login_init', [ SamlFlow::class, 'handleRequest' ] );
 add_action( 'login_init', [ SessionCheck::class, 'handleRequest' ], 20 );
+add_action( 'login_form_login', [ LoginScreen::class, 'registerLoginPostUrlFilter' ] );
 add_action( 'login_footer', [ LoginScreen::class, 'render' ] );
 add_filter( 'login_message', [ LoginScreen::class, 'filterLoginMessage' ] );
 add_action( 'network_admin_menu', [ SettingsPage::class, 'register' ] );

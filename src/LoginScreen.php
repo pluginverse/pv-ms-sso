@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace PV\WpmsSso;
 
+use function add_filter;
 use function add_query_arg;
 use function apply_filters;
 use function esc_attr;
@@ -11,12 +12,24 @@ use function esc_html;
 use function esc_html__;
 use function esc_url;
 use function esc_url_raw;
+use function explode;
+use function get_current_blog_id;
 use function get_current_network_id;
 use function get_network;
 use function get_site_url;
+use function implode;
+use function is_numeric;
+use function is_string;
+use function ltrim;
+use function rawurldecode;
+use function rawurlencode;
+use function rest_url;
 use function restore_current_blog;
 use function sanitize_key;
 use function sprintf;
+use function str_ends_with;
+use function strpos;
+use function substr;
 use function switch_to_blog;
 use function wp_login_url;
 use function wp_unslash;
@@ -29,6 +42,143 @@ use function wp_unslash;
 final class LoginScreen {
 
 	public const ERROR_PARAM = 'pv_wpms_sso_error';
+
+	/**
+	 * Hooked to login_form_login so site_url is filtered only while rendering
+	 * wp-login.php's default login form, never on front-end or admin requests.
+	 */
+	public static function registerLoginPostUrlFilter(): void {
+		if ( ! Settings::isEnabled() ) {
+			return;
+		}
+
+		add_filter( 'site_url', [ self::class, 'filterLoginPostUrl' ], 20, 4 );
+	}
+
+	/**
+	 * Keep SSO check state and validated redirect_to on wp-login.php's login_post
+	 * form action so a failed POST preserves them without disturbing other
+	 * plugins' query strings. Filter: site_url.
+	 *
+	 * Arguments stay untyped because other plugins filter site_url.
+	 *
+	 * @param mixed $url
+	 * @param mixed $path
+	 * @param mixed $scheme
+	 * @param mixed $blogId
+	 * @return mixed
+	 */
+	public static function filterLoginPostUrl( $url, $path = '', $scheme = null, $blogId = null ) {
+		if ( ! is_string( $url ) || 'login_post' !== $scheme || ! is_string( $path ) || 'wp-login.php' !== ltrim( $path, '/' ) ) {
+			return $url;
+		}
+
+		if ( null !== $blogId && 0 !== $blogId && '' !== $blogId && ( ! is_numeric( $blogId ) || get_current_blog_id() !== (int) $blogId ) ) {
+			return $url;
+		}
+
+		$currentQuery = [
+			SessionCheck::RESULT_PARAM => self::queryStringParam( SessionCheck::RESULT_PARAM ),
+			'redirect_to'              => self::queryStringParam( 'redirect_to' ),
+		];
+
+		$parameters = self::preservedLoginPostParameters(
+			$currentQuery,
+			get_site_url( get_current_blog_id() ),
+			ClientFlow::extraAllowedHosts()
+		);
+
+		return self::appendMissingQueryParameters( $url, $parameters );
+	}
+
+	/**
+	 * Pure: select the SSO/login query parameters safe to carry onto a
+	 * login_post action URL. Never carries loggedout, reauth, or error flags.
+	 *
+	 * @param array<string, mixed> $query unslashed incoming GET parameters
+	 * @param array<int, string>   $extraAllowedHosts
+	 * @return array<string, string>
+	 */
+	public static function preservedLoginPostParameters( array $query, string $siteUrl, array $extraAllowedHosts = [] ): array {
+		$preserved = [];
+
+		$checkedResult = isset( $query[ SessionCheck::RESULT_PARAM ] ) && is_string( $query[ SessionCheck::RESULT_PARAM ] )
+			? $query[ SessionCheck::RESULT_PARAM ]
+			: '';
+		if ( SessionCheck::isValidResult( $checkedResult ) ) {
+			$preserved[ SessionCheck::RESULT_PARAM ] = $checkedResult;
+		}
+
+		$redirectTo = isset( $query['redirect_to'] ) && is_string( $query['redirect_to'] )
+			? $query['redirect_to']
+			: '';
+		if ( '' !== $redirectTo && RedirectGuard::destinationAllowed( $redirectTo, $siteUrl, $extraAllowedHosts ) ) {
+			$preserved['redirect_to'] = $redirectTo;
+		}
+
+		return $preserved;
+	}
+
+	/**
+	 * Pure: append missing query parameters to $url without altering,
+	 * re-parsing, or overwriting existing query parameters or fragments.
+	 *
+	 * @param array<string, string> $parameters
+	 */
+	public static function appendMissingQueryParameters( string $url, array $parameters ): string {
+		if ( [] === $parameters ) {
+			return $url;
+		}
+
+		$fragment    = '';
+		$fragmentPos = strpos( $url, '#' );
+		if ( false !== $fragmentPos ) {
+			$fragment = substr( $url, $fragmentPos );
+			$url      = substr( $url, 0, $fragmentPos );
+		}
+
+		$existingQuery = '';
+		$queryPos      = strpos( $url, '?' );
+		if ( false !== $queryPos ) {
+			$baseUrl       = substr( $url, 0, $queryPos );
+			$existingQuery = substr( $url, $queryPos + 1 );
+		} else {
+			$baseUrl = $url;
+		}
+
+		$existingKeys = [];
+		if ( '' !== $existingQuery ) {
+			foreach ( explode( '&', $existingQuery ) as $segment ) {
+				if ( '' === $segment ) {
+					continue;
+				}
+				$equalsPos = strpos( $segment, '=' );
+				$rawKey    = false === $equalsPos ? $segment : substr( $segment, 0, $equalsPos );
+				$existingKeys[ rawurldecode( $rawKey ) ] = true;
+			}
+		}
+
+		$additions = [];
+		foreach ( $parameters as $name => $value ) {
+			if ( isset( $existingKeys[ $name ] ) ) {
+				continue;
+			}
+			$additions[] = rawurlencode( $name ) . '=' . rawurlencode( $value );
+		}
+
+		if ( [] === $additions ) {
+			return $url . $fragment;
+		}
+
+		$appendedQuery = implode( '&', $additions );
+		if ( '' === $existingQuery ) {
+			return $baseUrl . '?' . $appendedQuery . $fragment;
+		}
+
+		$separator = str_ends_with( $existingQuery, '&' ) ? '' : '&';
+
+		return $baseUrl . '?' . $existingQuery . $separator . $appendedQuery . $fragment;
+	}
 
 	public static function render(): void {
 		if ( ! self::isDefaultLoginForm() ) {
@@ -186,10 +336,14 @@ final class LoginScreen {
 	}
 
 	private static function sessionProbeUrl(): string {
-		$idpBlogId = ClientFlow::idpBlogIdForThisSite();
+		$clientBlogId = get_current_blog_id();
+		$idpBlogId    = ClientFlow::idpBlogIdForThisSite();
 
 		switch_to_blog( $idpBlogId );
-		$probeUrl = get_site_url( $idpBlogId, '/wp-json/' . AuthorizeEndpoint::REST_NAMESPACE . SessionEndpoint::ROUTE );
+		$probeUrl = add_query_arg(
+			[ 'client_blog_id' => $clientBlogId ],
+			rest_url( AuthorizeEndpoint::REST_NAMESPACE . SessionEndpoint::ROUTE )
+		);
 		restore_current_blog();
 
 		return $probeUrl;
