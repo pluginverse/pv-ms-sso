@@ -2,7 +2,7 @@
 /**
  * Plugin Name: PV WPMS SSO
  * Description: Plugin Verse WordPress Multisite Single Sign On — one identity site, one login, signed single-use tickets into every site of a domain-mapped multisite or same-database multi-network install.
- * Version: 0.2.0
+ * Version: 0.2.1
  * Requires at least: 6.5
  * Requires PHP: 8.2
  * Author: Plugin Verse
