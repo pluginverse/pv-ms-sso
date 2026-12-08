@@ -12,6 +12,8 @@ SLUG = 'pv-wpms-sso'
 VERSION = re.compile(r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\Z')
 TOP_LEVEL_FILES = (SLUG + '.php', 'uninstall.php', 'readme.txt', 'LICENSE.txt', 'README.md', 'CHANGELOG.md', 'composer.json')
 DIRECTORIES = ('src', 'vendor')
+# Keep this list in sync with the WordPress.org Plugin Directory upload handler.
+WORDPRESS_ORG_BLOCKED_SUFFIXES = {'.phar', '.sh', '.zip', '.gz', '.tgz', '.rar', '.tar', '.7z'}
 
 
 def header_version(root):
@@ -39,14 +41,20 @@ def files_and_version(root, tag=None):
         raise ValueError(f'Tag must match v{version}')
     require_production_vendor(root)
     files = [root / name for name in TOP_LEVEL_FILES]
+    vendor_build_script = root / 'vendor' / 'paragonie' / 'random_compat' / 'build-phar.sh'
     for name in DIRECTORIES:
         directory = root / name
         files.extend(
             path for path in directory.rglob('*')
-            if path.is_file() and not any(part.startswith('.') for part in path.relative_to(directory).parts)
+            if path.is_file()
+            and path != vendor_build_script
+            and not any(part.startswith('.') for part in path.relative_to(directory).parts)
         )
     if any(not path.is_file() for path in files) or not any((root / 'src').glob('*.php')):
         raise ValueError('Required release files are missing')
+    blocked = sorted(path.relative_to(root).as_posix() for path in files if path.suffix.lower() in WORDPRESS_ORG_BLOCKED_SUFFIXES)
+    if blocked:
+        raise ValueError('WordPress.org rejects these release files: ' + ', '.join(blocked))
     return version, {f'{SLUG}/{path.relative_to(root).as_posix()}': path.read_bytes() for path in sorted(files)}
 
 

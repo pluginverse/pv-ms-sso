@@ -26,6 +26,7 @@ def project(root, dev=False):
         'vendor/composer/installed.json': json.dumps({'packages': [], 'dev': dev}),
         'vendor/onelogin/php-saml/src/Saml2/Auth.php': '<?php\n',
         'vendor/onelogin/php-saml/.github/workflow.yml': 'hidden\n',
+        'vendor/paragonie/random_compat/build-phar.sh': '#!/bin/sh\n',
         'tests/SecretTest.php': '<?php\n',
         'docs/plan.md': 'internal\n',
         'package.json': '{}\n',
@@ -65,6 +66,15 @@ class PackageTest(unittest.TestCase):
             for tag in ('v0.1.1', '0.1.0', 'v0.1.0-rc1'):
                 with self.assertRaises(ValueError):
                     package.files_and_version(root, tag)
+
+    def test_wordpress_org_blocks_unexpected_file_types(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            project(root)
+            unexpected_file = root / 'vendor' / 'future-release.ZIP'
+            unexpected_file.touch()
+            with self.assertRaisesRegex(ValueError, 'vendor/future-release.ZIP'):
+                package.files_and_version(root)
 
     def test_stable_tag_must_match_the_plugin_header(self):
         with tempfile.TemporaryDirectory() as temp:

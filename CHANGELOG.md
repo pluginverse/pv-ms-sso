@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Omit a vendored PHAR build script from the release ZIP and catch blocked file types before WordPress.org submission.
+
 ## [0.2.0] - 2026-12-17
 
 ### Added

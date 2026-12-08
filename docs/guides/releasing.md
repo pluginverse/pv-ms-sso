@@ -16,7 +16,7 @@ python3 scripts/release.py notes X.Y.Z     # prints what the GitHub release and 
 
 ## Verify the archive
 
-The archive bundles `vendor/` (onelogin/php-saml), so it must be built from a production install. Build it from a clean export so the development checkout keeps its tooling:
+The archive bundles `vendor/` (onelogin/php-saml), so it must be built from a production install. The packager omits `random_compat`'s `build-phar.sh` and rejects any remaining shell scripts or archives with extensions blocked by the [WordPress.org upload handler](https://meta.svn.wordpress.org/sites/trunk/wordpress.org/public_html/wp-content/plugins/plugin-directory/shortcodes/class-upload-handler.php). Build it from a clean export so the development checkout keeps its tooling.
 
 ```sh
 rm -rf /tmp/pv-wpms-sso-release && mkdir /tmp/pv-wpms-sso-release
