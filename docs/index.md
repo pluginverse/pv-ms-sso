@@ -1,5 +1,5 @@
 ---
-title: "PV WPMS SSO docs"
+title: "Pluginverse Multisite Single-Sign-On docs"
 description: Where to find what this project does, why it works that way, and how each change was planned.
 ---
 

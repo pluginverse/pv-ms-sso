@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# PV WPMS SSO — Plugin Verse WordPress Multisite Single Sign On
+# Pluginverse Multisite Single-Sign-On
 
 One identity site, one login — credentials **and two-factor** — then signed single-use tickets into every site of a domain-mapped WordPress Multisite install. Super admins stop re-typing their password and re-doing 2FA for every mapped domain. Works across networks of a [wp-multi-network](https://github.com/johnbillion/wp-multi-network) (same-database) install too.
 
@@ -31,22 +31,28 @@ Existing local sessions that predate a hand-off are not discovered across domain
 - **Scopes**: super admins only (default), members of the destination site, or any account in the shared installation — enforced at mint *and* at redemption, filterable.
 - **Login-page session check**: automatic sign-in or one-click "Continue as", and no button for anyone it would refuse.
 - **External SSO via SAML 2.0** (OneLogin, Okta, any SAML IdP): one more button on every login screen, terminating at the identity site and continuing through the same ticket flow. Email-based user mapping with opt-in auto-provisioning. See [External SSO (SAML)](#external-sso-saml).
-- **Network settings screen** (Settings → SSO) and **WP-CLI** (`wp pv-wpms-sso status`, `wp pv-wpms-sso rotate-key`).
-- **Key management**: one HMAC key per identity site, lazily generated, rotatable from the UI or CLI, overridable via a `PV_WPMS_SSO_KEY` wp-config constant.
+- **Network settings screen** (Settings → SSO) and **WP-CLI** (`wp pv-ms-sso status`, `wp pv-ms-sso rotate-key`).
+- **Key management**: one HMAC key per identity site, lazily generated, rotatable from the UI or CLI, overridable via a `PV_MS_SSO_KEY` wp-config constant.
 - Bundled php-saml for external SSO; PHP 8.2+, WordPress 6.5+, network-activated. Test tooling is development-only.
 
 ## Installation
 
-Upload `pv-wpms-sso.zip` from a [release](https://github.com/pluginverse/pv-wpms-sso-plugin/releases) (it bundles the SAML library) and **Network Activate**. Then open **Network Admin → Settings → SSO**.
+Upload `pv-ms-sso.zip` from a [release](https://github.com/pluginverse/pv-ms-sso/releases) (it bundles the SAML library) and **Network Activate**. Then open **Network Admin → Settings → SSO**.
 
 With Composer, add the repository and require a tagged version:
 
 ```sh
-composer config repositories.pv-wpms-sso vcs https://github.com/pluginverse/pv-wpms-sso-plugin
-composer require pluginverse/pv-wpms-sso:^0.2
+composer config repositories.pv-ms-sso vcs https://github.com/pluginverse/pv-ms-sso
+composer require pluginverse/pv-ms-sso:^0.3
 ```
 
 Composer installs the SAML library into your project's `vendor/`; details and requirements are in [Releasing](docs/guides/releasing.md#composer). From a clone, run `composer install --no-dev` inside the plugin folder.
+
+### Upgrade from PV WPMS SSO
+
+Network-deactivate the old plugin, then install and network-activate `pv-ms-sso` on the same installation. Both versions read the same stored settings and signing keys. Take the old files out of the plugins directory through your deployment tooling. The WordPress **Delete** button runs uninstall cleanup and removes the shared SSO data.
+
+Composer deployments replace `pluginverse/pv-wpms-sso` with `pluginverse/pv-ms-sso` in the same dependency update. In custom code, use the `pv_ms_sso/` hook prefix and the `wp pv-ms-sso` command. Existing SAML provider URLs and entity IDs still work. For a key supplied in `wp-config.php`, the new name is `PV_MS_SSO_KEY`. The old `PV_WPMS_SSO_KEY` constant remains valid when the new one is absent.
 
 ### Configuring
 
@@ -60,9 +66,9 @@ Composer installs the SAML library into your project's `vendor/`; details and re
 
 For cross-network SSO with wp-multi-network on the same database, point each participating network at the same identity site. Check **Who can use single sign-on** on each destination network, since those settings control access to its sites.
 
-After saving, sign in on the identity site and open another site's `wp-login.php` over HTTPS. With an eligible account, expect automatic sign-in or the **Continue as** button, depending on the destination network's settings. `wp pv-wpms-sso status --url=https://client.example.com` shows the effective settings for that site.
+After saving, sign in on the identity site and open another site's `wp-login.php` over HTTPS. With an eligible account, expect automatic sign-in or the **Continue as** button, depending on the destination network's settings. `wp pv-ms-sso status --url=https://client.example.com` shows the effective settings for that site.
 
-If your platform keeps signing keys outside the database, use a stable secret for `PV_WPMS_SSO_KEY`. See [Signing key setup](https://github.com/pluginverse/pv-wpms-sso-plugin/blob/main/docs/guides/customizing.md#configure-a-signing-key).
+If your platform keeps signing keys outside the database, use a stable secret for `PV_MS_SSO_KEY`. See [Signing key setup](https://github.com/pluginverse/pv-ms-sso/blob/main/docs/guides/customizing.md#configure-a-signing-key).
 
 ## External SSO (SAML)
 
@@ -80,26 +86,26 @@ Users signing in through SAML pass the same destination-network scope as everyon
 
 ### Filters
 
-- `pv_wpms_sso/button_label` (string, $network_name) — filters the configured network button label or its default, "Sign in with {network name}".
-- `pv_wpms_sso/dark_mode` (bool, $blog_id) — return `true` to use dark-background styling for the network and SAML buttons and their divider. Defaults to `false` (light styling). `$blog_id` is the current login site's ID.
-- `pv_wpms_sso/user_may_sso` (bool, $user_id, $client_blog_id) — override the scope policy; applies at mint and redemption.
-- `pv_wpms_sso/check_session_on_login_page` (bool, $blog_id) — return `false` to skip the automatic login-page redirect and show the network button on eligible client login screens.
-- `pv_wpms_sso/hand_off_local_login` (bool, $user, $source_blog_id) — whether a completed local login is handed off to the identity site. Default: super admins of any network using that identity site, and multi-site members unless the scope is super admins only. Return true for staff your platform grants network reach some other way.
-- `pv_wpms_sso/allowed_redirect_hosts` — extra allowed redirect hosts (list of `host` / `host:port`), empty by default.
+- `pv_ms_sso/button_label` (string, $network_name) — filters the configured network button label or its default, "Sign in with {network name}".
+- `pv_ms_sso/dark_mode` (bool, $blog_id) — return `true` to use dark-background styling for the network and SAML buttons and their divider. Defaults to `false` (light styling). `$blog_id` is the current login site's ID.
+- `pv_ms_sso/user_may_sso` (bool, $user_id, $client_blog_id) — override the scope policy; applies at mint and redemption.
+- `pv_ms_sso/check_session_on_login_page` (bool, $blog_id) — return `false` to skip the automatic login-page redirect and show the network button on eligible client login screens.
+- `pv_ms_sso/hand_off_local_login` (bool, $user, $source_blog_id) — whether a completed local login is handed off to the identity site. Default: super admins of any network using that identity site, and multi-site members unless the scope is super admins only. Return true for staff your platform grants network reach some other way.
+- `pv_ms_sso/allowed_redirect_hosts` — extra allowed redirect hosts (list of `host` / `host:port`), empty by default.
 
 To enable dark styling across your install, add this to a must-use plugin or the code that styles your login page.
 
 ```php
-add_filter( 'pv_wpms_sso/dark_mode', '__return_true' );
+add_filter( 'pv_ms_sso/dark_mode', '__return_true' );
 ```
 
-See [Customization](https://github.com/pluginverse/pv-wpms-sso-plugin/blob/main/docs/guides/customizing.md) for per-site styling, custom labels, and session-check examples.
+See [Customization](https://github.com/pluginverse/pv-ms-sso/blob/main/docs/guides/customizing.md) for per-site styling, custom labels, and session-check examples.
 
 ### Actions
 
-- `pv_wpms_sso/sso_login` ($user_id, $blog_id, $ticket) — fires after a successful SSO login, before the final redirect.
-- `pv_wpms_sso/saml_login` ($user_id, $blog_id) — fires after a successful SAML login on the identity site.
-- `pv_wpms_sso/saml_validation_failed` ($reason, $current_user_id) — validation failure detail for admin logging; never shown to users.
+- `pv_ms_sso/sso_login` ($user_id, $blog_id, $ticket) — fires after a successful SSO login, before the final redirect.
+- `pv_ms_sso/saml_login` ($user_id, $blog_id) — fires after a successful SAML login on the identity site.
+- `pv_ms_sso/saml_validation_failed` ($reason, $current_user_id) — validation failure detail for admin logging; never shown to users.
 
 ## Development
 

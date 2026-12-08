@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
 use function add_option;
 use function defined;
@@ -16,12 +16,13 @@ use function update_option;
  * The HMAC signing key for SSO tickets, stored as an autoload-off option on the
  * IdP site itself, so every network in the same database can read the same key.
  *
- * A PV_WPMS_SSO_KEY constant in wp-config overrides the stored key.
+ * A PV_MS_SSO_KEY constant in wp-config overrides the stored key.
  */
 final class KeyStore {
 
 	public const OPTION_NAME  = 'pv_wpms_sso_key';
-	public const CONSTANT_NAME = 'PV_WPMS_SSO_KEY';
+	public const CONSTANT_NAME = 'PV_MS_SSO_KEY';
+	private const LEGACY_CONSTANT_NAME = 'PV_WPMS_SSO_KEY';
 	private const KEY_HEX_LENGTH = 64;
 
 	public static function getForBlog( int $idpBlogId ): string {
@@ -47,7 +48,7 @@ final class KeyStore {
 		if ( null !== $configuredKey ) {
 			_doing_it_wrong(
 				__METHOD__,
-				'PV_WPMS_SSO_KEY is defined in wp-config; rotating the stored key would have no effect. Change the constant instead.',
+				'The signing key is configured in wp-config. Change the configured key to rotate it.',
 				'0.1.0'
 			);
 
@@ -73,16 +74,21 @@ final class KeyStore {
 		return bin2hex( random_bytes( 32 ) );
 	}
 
+	public static function hasConfiguredKey(): bool {
+		return defined( self::CONSTANT_NAME ) || defined( self::LEGACY_CONSTANT_NAME );
+	}
+
 	private static function configuredKey(): ?string {
-		if ( ! defined( self::CONSTANT_NAME ) ) {
+		$constantName = defined( self::CONSTANT_NAME ) ? self::CONSTANT_NAME : self::LEGACY_CONSTANT_NAME;
+		if ( ! defined( $constantName ) ) {
 			return null;
 		}
 
-		$constantKey = (string) constant( self::CONSTANT_NAME );
+		$constantKey = (string) constant( $constantName );
 		if ( 1 !== preg_match( '/^[0-9a-f]{64}$/', $constantKey ) ) {
 			_doing_it_wrong(
 				__METHOD__,
-				esc_html( self::CONSTANT_NAME . ' must be 64 hexadecimal characters (bin2hex(random_bytes(32))).' ),
+				esc_html( $constantName . ' must be 64 hexadecimal characters (bin2hex(random_bytes(32))).' ),
 				'0.1.0'
 			);
 

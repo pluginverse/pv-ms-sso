@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
 use function bin2hex;
 use function hash;

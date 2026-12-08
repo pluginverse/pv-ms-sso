@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
 use WP_Error;
 use WP_User;
@@ -12,7 +12,7 @@ final class LocalSessionBridge {
 
 	public const TRANSIENT_PREFIX = 'pv_wpms_sso_bridge_';
 	public const STATE_COOKIE = 'pv_wpms_sso_bridge_state';
-	public const HAND_OFF_FILTER = 'pv_wpms_sso/hand_off_local_login';
+	public const HAND_OFF_FILTER = 'pv_ms_sso/hand_off_local_login';
 	private const LIFETIME_SECONDS = 600;
 
 	/**
@@ -185,7 +185,7 @@ final class LocalSessionBridge {
 		}
 		$hubUserId = get_current_user_id();
 		if ( 0 !== $hubUserId && $hubUserId !== $ticket->userId ) {
-			return new WP_Error( 'bridge_account_conflict', __( 'A different account is signed into the identity site. Sign out there before trying SSO again. Your local sign-in is still active.', 'pv-wpms-sso' ) );
+			return new WP_Error( 'bridge_account_conflict', __( 'A different account is signed into the identity site. Sign out there before trying SSO again. Your local sign-in is still active.', 'pv-ms-sso' ) );
 		}
 		// Claim the transaction atomically, not just the proof: concurrent proofs for
 		// the same browser transaction must not both establish sessions.
@@ -228,7 +228,7 @@ final class LocalSessionBridge {
 			}
 		}
 		$error = is_wp_error( $result ) ? $result : self::error();
-		wp_die( esc_html( $error->get_error_message() ), esc_html__( 'Single sign-on setup failed', 'pv-wpms-sso' ), [ 'response' => 403 ] );
+		wp_die( esc_html( $error->get_error_message() ), esc_html__( 'Single sign-on setup failed', 'pv-ms-sso' ), [ 'response' => 403 ] );
 	}
 
 	/** @param array<string,int|string> $arguments */
@@ -259,7 +259,7 @@ final class LocalSessionBridge {
 	}
 
 	private static function error(): WP_Error {
-		return new WP_Error( 'bridge_failed', __( 'Single sign-on setup could not be completed. Your local sign-in is still active. Return to your original site, or sign in at the identity site to use SSO.', 'pv-wpms-sso' ) );
+		return new WP_Error( 'bridge_failed', __( 'Single sign-on setup could not be completed. Your local sign-in is still active. Return to your original site, or sign in at the identity site to use SSO.', 'pv-ms-sso' ) );
 	}
 
 	private static function query( string $name ): string {
@@ -273,7 +273,7 @@ final class LocalSessionBridge {
 
 	private static function redirect( string $url, int $blogId ): never {
 		if ( ! RedirectGuard::destinationAllowed( $url, get_site_url( $blogId ) ) ) {
-			wp_die( esc_html__( 'Invalid SSO destination.', 'pv-wpms-sso' ) );
+			wp_die( esc_html__( 'Invalid SSO destination.', 'pv-ms-sso' ) );
 		}
 		RedirectGuard::allowSiteRedirect( $url, $blogId );
 		wp_safe_redirect( $url );

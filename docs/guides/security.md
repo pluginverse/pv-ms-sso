@@ -16,7 +16,7 @@ description: Trust model, key handling, and the specific attacks this plugin mus
 ## Keys
 
 - One HMAC-SHA256 key per IdP site: autoload-off blog option `pv_wpms_sso_key`, 64 hex chars from `random_bytes(32)`, generated lazily on first use.
-- `PV_WPMS_SSO_KEY` in wp-config overrides the stored key (for platforms that forbid DB-stored secrets).
+- `PV_MS_SSO_KEY` in wp-config overrides the stored key (for platforms that forbid DB-stored secrets).
 - Rotation (settings page or WP-CLI) invalidates all outstanding tickets at once; outstanding lifetime is at most 60 seconds.
 - Keys are never logged, never included in any response, and compared only with `hash_equals`.
 
@@ -32,7 +32,7 @@ description: Trust model, key handling, and the specific attacks this plugin mus
 | SAML assertion forgery | php-saml strict-mode XML-DSig validation against the configured IdP certificate (message-signed, RSA-SHA256); audience, destination, and timestamp windows enforced |
 | SAML replay | every AuthnRequest ID stored in a 10-minute transient; a response is honored only when its `InResponseTo` resolves to a stored, unexpired request, validated before consumption and atomically claimed in `pv_wpms_sso_jti` so invalid POSTs cannot burn a pending request and concurrent replays fail |
 | Login CSRF / session fixation | Random 256-bit `state` must match the destination's transient *and* its HttpOnly `pv_wpms_sso_state` cookie; the SAML client hop reuses the same binding; a fresh session cookie is set after redemption (`wp_set_auth_cookie`), never copied from the IdP |
-| Open redirect | Every redirect target (`redirect_to`, IdP callback URLs) is validated against the destination site's own URL host; extra hosts only via the `pv_wpms_sso/allowed_redirect_hosts` filter; final hop is `wp_safe_redirect` |
+| Open redirect | Every redirect target (`redirect_to`, IdP callback URLs) is validated against the destination site's own URL host; extra hosts only via the `pv_ms_sso/allowed_redirect_hosts` filter; final hop is `wp_safe_redirect` |
 | Privilege escalation | Scope checked at mint *and* at redemption; `aud` must equal the destination blog ID and `iss` the configured IdP; the `user_may_sso` filter applies on both sides |
 | Information leak via probe | `GET /wp-json/pv-wpms-sso/v1/session` answers `{authenticated:false}` unless the `Origin` matches a registered site URL's scheme, hostname, and port (and matches the specified `client_blog_id` when given); user details only for credentialed, in-scope, allowlisted origins; `Cache-Control: no-store` |
 | Unauthorized provisioning | Auto-provisioning is off by default; the identity site's network opts in and picks the role; provisioned users still face the destination network's SSO scope |

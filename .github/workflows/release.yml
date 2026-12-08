@@ -28,7 +28,7 @@ jobs:
       - name: Check the tag against the plugin header and changelog
         run: |
           [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "Expected a vX.Y.Z release tag" >&2; exit 1; }
-          grep -Eq "^ \* Version: ${GITHUB_REF_NAME#v}\s*$" pv-wpms-sso.php || { echo "Tag differs from the plugin header version" >&2; exit 1; }
+          grep -Eq "^ \* Version: ${GITHUB_REF_NAME#v}\s*$" pv-ms-sso.php || { echo "Tag differs from the plugin header version" >&2; exit 1; }
           python3 scripts/release.py notes "$GITHUB_REF_NAME" > "$RUNNER_TEMP/release-notes.md"
 
       - run: composer validate --strict
@@ -48,19 +48,19 @@ jobs:
         run: composer install --no-dev --optimize-autoloader --no-interaction --no-progress
 
       - run: python3 scripts/package.py --tag "$GITHUB_REF_NAME"
-      - run: python3 scripts/package.py --tag "$GITHUB_REF_NAME" --verify dist/pv-wpms-sso.zip
+      - run: python3 scripts/package.py --tag "$GITHUB_REF_NAME" --verify dist/pv-ms-sso.zip
 
       - name: Extract release archive for Plugin Check
-        run: unzip -q dist/pv-wpms-sso.zip -d dist/plugin-check
+        run: unzip -q dist/pv-ms-sso.zip -d dist/plugin-check
 
       - name: Check packaged plugin
         uses: WordPress/plugin-check-action@v1
         with:
-          build-dir: ./dist/plugin-check/pv-wpms-sso
+          build-dir: ./dist/plugin-check/pv-ms-sso
           exclude-directories: vendor
 
       - uses: softprops/action-gh-release@v2
         with:
           body_path: ${{ runner.temp }}/release-notes.md
-          files: dist/pv-wpms-sso.zip
+          files: dist/pv-ms-sso.zip
           fail_on_unmatched_files: true

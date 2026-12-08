@@ -5,7 +5,7 @@ declare( strict_types=1 );
 use Behat\Config\Config;
 use Behat\Config\Profile;
 use Behat\Config\Suite;
-use PV\WpmsSso\Tests\Behavior\JourneyContext;
+use PV\MsSso\Tests\Behavior\JourneyContext;
 
 require_once __DIR__ . '/tests/bootstrap.php';
 if ( ! class_exists( 'WP_UnitTestCase' ) ) {

@@ -2,11 +2,11 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso\Tests\Integration;
+namespace PV\MsSso\Tests\Integration;
 
-use PV\WpmsSso\AuthorizeEndpoint;
-use PV\WpmsSso\ClientFlow;
-use PV\WpmsSso\Tests\Support\JourneyFixture;
+use PV\MsSso\AuthorizeEndpoint;
+use PV\MsSso\ClientFlow;
+use PV\MsSso\Tests\Support\JourneyFixture;
 use WP_REST_Request;
 use WP_Error;
 

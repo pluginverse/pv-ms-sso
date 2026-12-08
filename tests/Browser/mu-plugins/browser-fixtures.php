@@ -1,7 +1,7 @@
 <?php
 
 /** Test-only MU plugin. Never loaded by the normal dev environment or a build. */
-if ( ! defined( 'PV_WPMS_SSO_BROWSER_TESTS' ) || ! PV_WPMS_SSO_BROWSER_TESTS || 'local' !== wp_get_environment_type() ) {
+if ( ! defined( 'PV_MS_SSO_BROWSER_TESTS' ) || ! PV_MS_SSO_BROWSER_TESTS || 'local' !== wp_get_environment_type() ) {
 	return;
 }
 if ( 'https' === ( $_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '' ) ) {
@@ -36,8 +36,8 @@ add_action( 'login_init', static function (): void {
 		wp_die( 'Invalid test SAML request.' );
 	}
 	switch_to_blog( $fixture['hub'] );
-	$response = \PV\WpmsSso\Tests\Support\SignedSamlResponse::build( $matches[1], 'riley@example.test', $fixture['key'], $fixture['certificate'] );
-	$acs = \PV\WpmsSso\SamlProvider::acsUrl();
+	$response = \PV\MsSso\Tests\Support\SignedSamlResponse::build( $matches[1], 'riley@example.test', $fixture['key'], $fixture['certificate'] );
+	$acs = \PV\MsSso\SamlProvider::acsUrl();
 	restore_current_blog();
 	nocache_headers();
 	echo '<form method="post" action="' . esc_url( $acs ) . '"><input type="hidden" name="SAMLResponse" value="' . esc_attr( $response ) . '"><button>Continue from test OneLogin</button></form>';

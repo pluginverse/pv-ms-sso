@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
 use function get_current_network_id;
 use function get_network_option;

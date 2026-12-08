@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
 use function add_query_arg;
 use function apply_filters;
@@ -40,7 +40,7 @@ final class SessionCheck {
 	public const COOKIE_NAME    = 'pv_wpms_sso_check';
 	public const RESULT_PARAM   = 'pv_wpms_sso_checked';
 	public const RESULT_NONE    = 'none';
-	public const ENABLED_FILTER = 'pv_wpms_sso/check_session_on_login_page';
+	public const ENABLED_FILTER = 'pv_ms_sso/check_session_on_login_page';
 	public const HINT_TRANSIENT_PREFIX = 'pv_wpms_sso_hint_';
 
 	private const COOKIE_TTL_SECONDS = 120;

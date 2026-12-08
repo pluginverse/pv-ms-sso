@@ -35,10 +35,10 @@ test('screenshot 1: one click after signing out', async ({page}) => {
   await page.goto(`${origin('southmountain')}/wp-login.php?action=logout`);
   await page.getByRole('link', {name: 'log out'}).click();
   await page.goto(`${origin('southmountain')}/wp-login.php?loggedout=true`);
-  await expect(page.locator('#pv-wpms-sso-button')).toContainText('Continue as');
+  await expect(page.locator('#pv-ms-sso-button')).toContainText('Continue as');
   // The second-factor field belongs to the test fixture, not to the plugin.
   await page.locator('#browser-factor').evaluate(field => field.closest('p').remove());
-  await page.locator('.pv-wpms-sso-avatar').evaluate(image => image.complete || new Promise(done => { image.onload = image.onerror = done; }));
+  await page.locator('.pv-ms-sso-avatar').evaluate(image => image.complete || new Promise(done => { image.onload = image.onerror = done; }));
   await page.screenshot({path: output('screenshot-1.png')});
 });
 
@@ -51,7 +51,7 @@ test('screenshots 2 and 3: network settings', async ({page}) => {
     headers: {Cookie: 'wordpress_test_cookie=WP%20Cookie%20check'},
     maxRedirects: 0,
   });
-  await page.goto('http://localhost:8894/wp-admin/network/settings.php?page=pv-wpms-sso');
+  await page.goto('http://localhost:8894/wp-admin/network/settings.php?page=pv-ms-sso');
   await expect(page.getByRole('heading', {name: 'Network Single Sign-On'})).toBeVisible();
   await page.screenshot({path: output('screenshot-2.png')});
   const saml = page.getByRole('heading', {name: /External single sign-on/});

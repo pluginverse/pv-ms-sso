@@ -1,13 +1,13 @@
 <?php
 
 // This script creates fixtures only in the isolated browser-test environment.
-if ( ! defined( 'PV_WPMS_SSO_BROWSER_TESTS' ) || ! PV_WPMS_SSO_BROWSER_TESTS || 'local' !== wp_get_environment_type() ) {
+if ( ! defined( 'PV_MS_SSO_BROWSER_TESTS' ) || ! PV_MS_SSO_BROWSER_TESTS || 'local' !== wp_get_environment_type() ) {
 	throw new RuntimeException( 'Browser fixtures require the isolated local test environment.' );
 }
 
-use PV\WpmsSso\Settings;
-use PV\WpmsSso\SamlSettings;
-use PV\WpmsSso\Tests\Support\SignedSamlResponse;
+use PV\MsSso\Settings;
+use PV\MsSso\SamlSettings;
+use PV\MsSso\Tests\Support\SignedSamlResponse;
 
 global $wpdb;
 // A fresh second network uses modern uploads, not WordPress's legacy default.
@@ -45,7 +45,7 @@ foreach ( $sites as $name => $blogId ) {
 }
 foreach ( [ $coastNetworkId, $mountainNetworkId ] as $networkId ) {
 	Settings::save( $networkId, [ 'enabled' => true, 'idp_blog_id' => $hubBlogId, 'scope' => Settings::SCOPE_SITE_MEMBERS ] );
-	update_network_option( $networkId, 'active_sitewide_plugins', [ basename( dirname( __DIR__, 2 ) ) . '/pv-wpms-sso.php' => time() ] );
+	update_network_option( $networkId, 'active_sitewide_plugins', [ basename( dirname( __DIR__, 2 ) ) . '/pv-ms-sso.php' => time() ] );
 }
 foreach ( [ 'alex' => [ 'northcoast', 'southmountain' ], 'casey' => [ 'northcoast' ], 'riley' => [ 'northcoast', 'ridgeview' ], 'morgan' => [ 'auth' ] ] as $name => $memberships ) {
 	$user = get_user_by( 'login', $name );

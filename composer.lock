@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "51b336b14816169daa501f9a3d2ad0da",
+    "content-hash": "3bc5cc75645e18947657a28892f9be92",
     "packages": [
         {
             "name": "onelogin/php-saml",

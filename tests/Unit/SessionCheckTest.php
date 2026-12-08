@@ -2,10 +2,10 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso\Tests\Unit;
+namespace PV\MsSso\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
-use PV\WpmsSso\SessionCheck;
+use PV\MsSso\SessionCheck;
 
 /** @group SSO-010 */
 final class SessionCheckTest extends TestCase {

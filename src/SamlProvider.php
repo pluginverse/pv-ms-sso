@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
 use function add_query_arg;
 use function delete_transient;
@@ -183,7 +183,7 @@ final class SamlProvider {
 
 		if ( ! $response->isValid( $inResponseTo ) ) {
 			/** Keep the reason visible to admins in the debug log, never to the browser. */
-			do_action( 'pv_wpms_sso/saml_validation_failed', $response->getError( false ), get_current_user_id() );
+			do_action( 'pv_ms_sso/saml_validation_failed', $response->getError( false ), get_current_user_id() );
 
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
 		}
@@ -219,7 +219,7 @@ final class SamlProvider {
 		}
 
 		/** Fires after a successful SAML login on the identity site. */
-		do_action( 'pv_wpms_sso/saml_login', $userId, get_current_blog_id() );
+		do_action( 'pv_ms_sso/saml_login', $userId, get_current_blog_id() );
 
 		$storedClientBlogId = is_int( $requestPayload['client_blog_id'] ?? null ) ? $requestPayload['client_blog_id'] : null;
 		$storedState        = is_string( $requestPayload['state'] ?? null ) ? $requestPayload['state'] : '';

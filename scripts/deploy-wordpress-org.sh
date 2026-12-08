@@ -4,7 +4,7 @@ set -euo pipefail
 : "${RELEASE_TAG:?Missing release tag}" "${SVN_USERNAME:?Missing SVN_USERNAME}" "${SVN_PASSWORD:?Missing SVN_PASSWORD}"
 [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "Invalid release tag" >&2; exit 1; }
 version=${RELEASE_TAG#v}
-slug=pv-wpms-sso
+slug=pv-ms-sso
 repo=https://plugins.svn.wordpress.org/$slug
 archive=dist/$slug.zip
 test -f "$archive" || { echo "Missing release archive: $archive" >&2; exit 1; }

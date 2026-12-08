@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
 use function array_values;
 use function in_array;
@@ -16,11 +16,11 @@ use function strtolower;
  *
  * A destination is allowed when it has no host (site-relative path) or its
  * host matches the site URL of the site the user is logging into. Additional
- * hosts only through the pv_wpms_sso/allowed_redirect_hosts filter.
+ * hosts only through the pv_ms_sso/allowed_redirect_hosts filter.
  */
 final class RedirectGuard {
 
-	public const ALLOWED_HOSTS_FILTER = 'pv_wpms_sso/allowed_redirect_hosts';
+	public const ALLOWED_HOSTS_FILTER = 'pv_ms_sso/allowed_redirect_hosts';
 	private static string $registeredRedirectHost = '';
 
 	/** Authorize one generated cross-domain hop to a registered site's URL. */

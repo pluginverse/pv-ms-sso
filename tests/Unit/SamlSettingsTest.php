@@ -2,10 +2,10 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso\Tests\Unit;
+namespace PV\MsSso\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
-use PV\WpmsSso\SamlSettings;
+use PV\MsSso\SamlSettings;
 
 final class SamlSettingsTest extends TestCase {
 

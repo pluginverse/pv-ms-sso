@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
 use function apply_filters;
 use function get_blog_details;
@@ -19,7 +19,7 @@ use WP_Site;
  */
 final class TrustPolicy {
 
-	public const USER_MAY_SSO_FILTER = 'pv_wpms_sso/user_may_sso';
+	public const USER_MAY_SSO_FILTER = 'pv_ms_sso/user_may_sso';
 
 	/**
 	 * SSO GETs are top-level redirects or an origin-gated probe, not WordPress

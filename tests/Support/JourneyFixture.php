@@ -2,9 +2,9 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso\Tests\Support;
+namespace PV\MsSso\Tests\Support;
 
-use PV\WpmsSso\Settings;
+use PV\MsSso\Settings;
 use WP_UnitTestCase;
 
 /** WordPress owns transaction cleanup; fixtures use actual network records. */

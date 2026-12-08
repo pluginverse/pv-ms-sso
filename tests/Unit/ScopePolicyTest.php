@@ -2,11 +2,11 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso\Tests\Unit;
+namespace PV\MsSso\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
-use PV\WpmsSso\ScopePolicy;
-use PV\WpmsSso\Settings;
+use PV\MsSso\ScopePolicy;
+use PV\MsSso\Settings;
 
 final class ScopePolicyTest extends TestCase {
 

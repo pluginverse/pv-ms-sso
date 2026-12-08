@@ -2,12 +2,12 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso\Tests\Unit;
+namespace PV\MsSso\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
-use PV\WpmsSso\InvalidTicketException;
-use PV\WpmsSso\Ticket;
-use PV\WpmsSso\TicketSigner;
+use PV\MsSso\InvalidTicketException;
+use PV\MsSso\Ticket;
+use PV\MsSso\TicketSigner;
 
 final class TicketSignerTest extends TestCase {
 

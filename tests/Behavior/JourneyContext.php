@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso\Tests\Behavior;
+namespace PV\MsSso\Tests\Behavior;
 
 use Behat\Behat\Context\Context;
 use Behat\Hook\BeforeScenario;
@@ -11,10 +11,10 @@ use Behat\Step\Given;
 use Behat\Step\When;
 use Behat\Step\Then;
 use PHPUnit\Framework\Assert;
-use PV\WpmsSso\AuthorizeEndpoint;
-use PV\WpmsSso\ClientFlow;
-use PV\WpmsSso\LocalSessionBridge;
-use PV\WpmsSso\Tests\Support\JourneyFixture;
+use PV\MsSso\AuthorizeEndpoint;
+use PV\MsSso\ClientFlow;
+use PV\MsSso\LocalSessionBridge;
+use PV\MsSso\Tests\Support\JourneyFixture;
 use WP_Error;
 use WP_REST_Request;
 
@@ -143,19 +143,19 @@ final class JourneyContext implements Context {
     #[Given('OneLogin is configured without automatic provisioning')]
     public function configureOneLogin(): void {
         $this->fixture->enter( 'Hub' );
-        [ $this->samlPrivateKey, $this->samlCertificate, $certificateBody ] = \PV\WpmsSso\Tests\Support\SignedSamlResponse::generateKeyPair();
-        \PV\WpmsSso\SamlSettings::save( get_current_network_id(), [ 'enabled' => true, 'idp_entity_id' => 'https://idp.example.test/metadata', 'idp_sso_url' => 'https://idp.example.test/sso', 'idp_x509cert' => $certificateBody, 'auto_provision' => false ] );
+        [ $this->samlPrivateKey, $this->samlCertificate, $certificateBody ] = \PV\MsSso\Tests\Support\SignedSamlResponse::generateKeyPair();
+        \PV\MsSso\SamlSettings::save( get_current_network_id(), [ 'enabled' => true, 'idp_entity_id' => 'https://idp.example.test/metadata', 'idp_sso_url' => 'https://idp.example.test/sso', 'idp_x509cert' => $certificateBody, 'auto_provision' => false ] );
     }
 
     #[When(':person requests OneLogin sign-in to :site')]
     public function oneLogin( string $person, string $site ): void {
         $this->fixture->enter( 'Hub' );
-        $start = \PV\WpmsSso\SamlProvider::startRedirectUrl( $this->fixture->sites[ $site ], 'bdd-state' );
+        $start = \PV\MsSso\SamlProvider::startRedirectUrl( $this->fixture->sites[ $site ], 'bdd-state' );
         parse_str( (string) parse_url( $start, PHP_URL_QUERY ), $arguments );
         $xml = gzinflate( base64_decode( $arguments['SAMLRequest'] ) );
         Assert::assertSame( 1, preg_match( '/ID="([^"]+)"/', $xml, $matches ) );
-        $signedResponse = \PV\WpmsSso\Tests\Support\SignedSamlResponse::build( $matches[1], strtolower( $person ) . '@example.test', $this->samlPrivateKey, $this->samlCertificate );
-        $result = \PV\WpmsSso\SamlProvider::processSamlResponse( $signedResponse );
+        $signedResponse = \PV\MsSso\Tests\Support\SignedSamlResponse::build( $matches[1], strtolower( $person ) . '@example.test', $this->samlPrivateKey, $this->samlCertificate );
+        $result = \PV\MsSso\SamlProvider::processSamlResponse( $signedResponse );
         $this->callbackUrl = $result['redirect_url'];
     }
 

@@ -2,11 +2,11 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso\Tests\Unit;
+namespace PV\MsSso\Tests\Unit;
 
 use PHPUnit\Framework\TestCase;
-use PV\WpmsSso\LoginScreen;
-use PV\WpmsSso\SessionCheck;
+use PV\MsSso\LoginScreen;
+use PV\MsSso\SessionCheck;
 
 final class LoginScreenTest extends TestCase {
 

@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
 use function __;
 
@@ -30,9 +30,9 @@ final class ScopePolicy {
 	 */
 	public static function scopeChoices(): array {
 		return [
-			Settings::SCOPE_SUPER_ADMINS  => __( 'Super admins only', 'pv-wpms-sso' ),
-			Settings::SCOPE_SITE_MEMBERS  => __( 'Members of the destination site (and super admins)', 'pv-wpms-sso' ),
-			Settings::SCOPE_NETWORK_USERS => __( 'Any account in the shared installation', 'pv-wpms-sso' ),
+			Settings::SCOPE_SUPER_ADMINS  => __( 'Super admins only', 'pv-ms-sso' ),
+			Settings::SCOPE_SITE_MEMBERS  => __( 'Members of the destination site (and super admins)', 'pv-ms-sso' ),
+			Settings::SCOPE_NETWORK_USERS => __( 'Any account in the shared installation', 'pv-ms-sso' ),
 		];
 	}
 }

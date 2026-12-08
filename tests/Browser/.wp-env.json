@@ -9,7 +9,7 @@
     "wp-content/mu-plugins": "./tests/Browser/mu-plugins"
   },
   "config": {
-    "PV_WPMS_SSO_BROWSER_TESTS": true,
+    "PV_MS_SSO_BROWSER_TESTS": true,
     "WP_ENVIRONMENT_TYPE": "local",
     "WP_DEBUG_DISPLAY": false,
     "SUBDOMAIN_INSTALL": true,

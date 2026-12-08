@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SLUG = 'pv-wpms-sso'
+SLUG = 'pv-ms-sso'
 VERSION = re.compile(r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\Z')
 TOP_LEVEL_FILES = (SLUG + '.php', 'uninstall.php', 'readme.txt', 'LICENSE.txt', 'README.md', 'CHANGELOG.md', 'composer.json')
 DIRECTORIES = ('src', 'vendor')

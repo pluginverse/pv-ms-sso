@@ -2,13 +2,13 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso\Tests\Integration;
+namespace PV\MsSso\Tests\Integration;
 
-use PV\WpmsSso\LocalSessionBridge;
-use PV\WpmsSso\Settings;
-use PV\WpmsSso\TicketSigner;
-use PV\WpmsSso\KeyStore;
-use PV\WpmsSso\Tests\Support\JourneyFixture;
+use PV\MsSso\LocalSessionBridge;
+use PV\MsSso\Settings;
+use PV\MsSso\TicketSigner;
+use PV\MsSso\KeyStore;
+use PV\MsSso\Tests\Support\JourneyFixture;
 use WP_Error;
 
 /** @group SSO-001 */
@@ -157,7 +157,7 @@ final class LocalSessionBridgeTest extends JourneyFixture {
 		$key = hash_hmac( 'sha256', 'pv-wpms-sso/local-session/v1', KeyStore::getForBlog( $this->sites['Hub'] ) );
 		$claims = TicketSigner::verify( $proof, $key, time() )->toClaims();
 		$claims[ $claimName ] = $value;
-		$forged = TicketSigner::issue( \PV\WpmsSso\Ticket::fromClaims( $claims ), $key );
+		$forged = TicketSigner::issue( \PV\MsSso\Ticket::fromClaims( $claims ), $key );
 		$this->enter( 'Hub' );
 		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $forged ) );
 	}

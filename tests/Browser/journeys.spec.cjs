@@ -23,7 +23,7 @@ async function sso(page, site, path = '/wp-admin/edit.php') {
 async function expectPlainLoginForm(page, site) {
   await expect(page).toHaveURL(new RegExp(`^${origin(site)}/wp-login\\.php\\?pv_wpms_sso_checked=none`));
   await expect(page.getByLabel('Username or Email Address')).toBeVisible();
-  await expect(page.locator('#pv-wpms-sso-button')).toHaveCount(0);
+  await expect(page.locator('#pv-ms-sso-button')).toHaveCount(0);
   await expect(page.locator('.notice-error')).toHaveCount(0);
 }
 
@@ -76,7 +76,7 @@ test('SSO-010 after signing out the login page offers one click instead of signi
   await expect(page).toHaveURL(/loggedout=true/);
   expect((await identity(page, 'southmountain')).user).toBe('');
   await page.goto(`${origin('southmountain')}/wp-login.php?loggedout=true`);
-  const button = page.locator('#pv-wpms-sso-button');
+  const button = page.locator('#pv-ms-sso-button');
   await expect(button).toContainText('Continue as alex');
   await button.click();
   await expect(page).toHaveURL(`${origin('southmountain')}/wp-admin/`);
@@ -119,7 +119,7 @@ test('SSO-006 another hub identity remains signed in after conflict', async ({pa
 
 test('SAML-001 OneLogin response carries an existing member to requested site', async ({page}) => {
   await page.goto(`${origin('ridgeview')}/wp-login.php`);
-  await page.locator('#pv-wpms-sso-saml-button').click();
+  await page.locator('#pv-ms-sso-saml-button').click();
   await expect(page).toHaveURL(/onelogin\.test/);
   await page.getByRole('button', {name:'Continue from test OneLogin'}).click();
   await expect(page).toHaveURL(`${origin('ridgeview')}/wp-admin/`);

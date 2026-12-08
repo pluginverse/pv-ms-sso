@@ -2,17 +2,17 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso\Tests\Integration;
+namespace PV\MsSso\Tests\Integration;
 
-use PV\WpmsSso\KeyStore;
-use PV\WpmsSso\LoginScreen;
-use PV\WpmsSso\SamlMetadata;
-use PV\WpmsSso\SamlProvider;
-use PV\WpmsSso\SamlSettings;
-use PV\WpmsSso\SessionCheck;
-use PV\WpmsSso\Settings;
-use PV\WpmsSso\TicketSigner;
-use PV\WpmsSso\UserMapping;
+use PV\MsSso\KeyStore;
+use PV\MsSso\LoginScreen;
+use PV\MsSso\SamlMetadata;
+use PV\MsSso\SamlProvider;
+use PV\MsSso\SamlSettings;
+use PV\MsSso\SessionCheck;
+use PV\MsSso\Settings;
+use PV\MsSso\TicketSigner;
+use PV\MsSso\UserMapping;
 use OneLogin\Saml2\Utils as SamlUtils;
 use WP_REST_Response;
 use WP_UnitTestCase;
@@ -100,7 +100,7 @@ final class SamlFlowTest extends WP_UnitTestCase {
 
 	public function testLoginScreenRendersBothSsoButtonsInDarkMode(): void {
 		$darkMode = fn ( bool $enabled, int $blogId ): bool => $this->clientBlogId === $blogId;
-		add_filter( 'pv_wpms_sso/dark_mode', $darkMode, 10, 2 );
+		add_filter( 'pv_ms_sso/dark_mode', $darkMode, 10, 2 );
 		add_filter( SessionCheck::ENABLED_FILTER, '__return_false' );
 		switch_to_blog( $this->clientBlogId );
 		ob_start();
@@ -110,12 +110,12 @@ final class SamlFlowTest extends WP_UnitTestCase {
 			$html = (string) ob_get_clean();
 			restore_current_blog();
 			remove_filter( SessionCheck::ENABLED_FILTER, '__return_false' );
-			remove_filter( 'pv_wpms_sso/dark_mode', $darkMode );
+			remove_filter( 'pv_ms_sso/dark_mode', $darkMode );
 		}
 
-		self::assertStringContainsString( 'id="pv-wpms-sso" class="pv-wpms-sso pv-wpms-sso-dark"', $html );
-		self::assertStringContainsString( 'id="pv-wpms-sso-button"', $html );
-		self::assertStringContainsString( 'id="pv-wpms-sso-saml-button"', $html );
+		self::assertStringContainsString( 'id="pv-ms-sso" class="pv-ms-sso pv-ms-sso-dark"', $html );
+		self::assertStringContainsString( 'id="pv-ms-sso-button"', $html );
+		self::assertStringContainsString( 'id="pv-ms-sso-saml-button"', $html );
 	}
 
 	public function testMetadataIsServedOnTheIdentitySite(): void {
@@ -205,9 +205,9 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		$result = SamlProvider::processSamlResponse( $this->buildSignedResponse( $this->startRequestForClient(), 'mapped.member@example.org' ) );
 		self::assertSame( $this->clientBlogId, $result['client_blog_id'] );
 		self::assertSame( 'blocked', wp_validate_redirect( $result['redirect_url'], 'blocked' ) );
-		self::assertTrue( \PV\WpmsSso\RedirectGuard::allowSiteRedirect( $result['redirect_url'], $result['client_blog_id'] ) );
+		self::assertTrue( \PV\MsSso\RedirectGuard::allowSiteRedirect( $result['redirect_url'], $result['client_blog_id'] ) );
 		self::assertSame( $result['redirect_url'], wp_validate_redirect( $result['redirect_url'], 'blocked' ) );
-		self::assertFalse( \PV\WpmsSso\RedirectGuard::allowSiteRedirect( 'https://attacker.test/', $result['client_blog_id'] ) );
+		self::assertFalse( \PV\MsSso\RedirectGuard::allowSiteRedirect( 'https://attacker.test/', $result['client_blog_id'] ) );
 		self::assertSame( 'blocked', wp_validate_redirect( 'https://attacker.test/', 'blocked' ) );
 		restore_current_blog();
 	}
@@ -285,13 +285,13 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		$listener     = static function ( int $userId ) use ( &$firedUserIds ): void {
 			$firedUserIds[] = $userId;
 		};
-		add_action( 'pv_wpms_sso/saml_login', $listener );
+		add_action( 'pv_ms_sso/saml_login', $listener );
 
 		$this->becomeIdpSite();
 		$samlResponse = $this->buildSignedResponse( $this->startRequestForClient(), 'scoped.out@example.org' );
 		$result       = SamlProvider::processSamlResponse( $samlResponse );
 		restore_current_blog();
-		remove_action( 'pv_wpms_sso/saml_login', $listener );
+		remove_action( 'pv_ms_sso/saml_login', $listener );
 
 		self::assertSame( [ $memberUserId ], $firedUserIds );
 		self::assertSame( $memberUserId, $result['user_id'] );
@@ -349,7 +349,7 @@ final class SamlFlowTest extends WP_UnitTestCase {
 	}
 
 	private static function generateKeyPair(): array {
-        return \PV\WpmsSso\Tests\Support\SignedSamlResponse::generateKeyPair();
+        return \PV\MsSso\Tests\Support\SignedSamlResponse::generateKeyPair();
     }
 
 	/** Start the flow for the client blog and return the issued request ID. */
@@ -378,6 +378,6 @@ final class SamlFlowTest extends WP_UnitTestCase {
 	 * (wantMessagesSigned) with the given key.
 	 */
 	private function buildSignedResponse( string $requestId, string $emailAddress, ?string $signingKeyPem = null, ?string $signingCertificatePem = null, ?string $audienceOverride = null ): string {
-        return \PV\WpmsSso\Tests\Support\SignedSamlResponse::build( $requestId, $emailAddress, $signingKeyPem ?? self::$trustedPrivateKeyPem, $signingCertificatePem ?? self::$trustedCertificatePem, $audienceOverride );
+        return \PV\MsSso\Tests\Support\SignedSamlResponse::build( $requestId, $emailAddress, $signingKeyPem ?? self::$trustedPrivateKeyPem, $signingCertificatePem ?? self::$trustedCertificatePem, $audienceOverride );
     }
 }

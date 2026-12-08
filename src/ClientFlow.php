@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
 use function add_query_arg;
 use function apply_filters;
@@ -177,7 +177,7 @@ final class ClientFlow {
 		wp_set_auth_cookie( $ticket->userId, true, is_ssl() );
 
 		/** Fires after a successful SSO login, before the final redirect. */
-		do_action( 'pv_wpms_sso/sso_login', $ticket->userId, get_current_blog_id(), $ticket );
+		do_action( 'pv_ms_sso/sso_login', $ticket->userId, get_current_blog_id(), $ticket );
 
 		$destination = '' !== $redirectTo && RedirectGuard::destinationAllowed( $redirectTo, self::currentSiteUrl(), self::extraAllowedHosts() )
 			? $redirectTo
@@ -221,7 +221,7 @@ final class ClientFlow {
 		}
 
 		if ( ! self::userMayRedeemHere( $ticket->userId ) ) {
-			return new WP_Error( self::ERROR_NOT_ALLOWED, __( 'Destination access was refused.', 'pv-wpms-sso' ) );
+			return new WP_Error( self::ERROR_NOT_ALLOWED, __( 'Destination access was refused.', 'pv-ms-sso' ) );
 		}
 
 		return $ticket;
@@ -293,7 +293,7 @@ final class ClientFlow {
 
 	/**
 	 * Extra redirect hosts for this site, via the
-	 * pv_wpms_sso/allowed_redirect_hosts filter (empty by default).
+	 * pv_ms_sso/allowed_redirect_hosts filter (empty by default).
 	 *
 	 * @return array<int, string>
 	 */

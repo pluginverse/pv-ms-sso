@@ -2,9 +2,9 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso\Tests\Support;
+namespace PV\MsSso\Tests\Support;
 
-use PV\WpmsSso\SamlProvider;
+use PV\MsSso\SamlProvider;
 use OneLogin\Saml2\Utils as SamlUtils;
 
 /** Test-only signed responses; the real php-saml validator verifies them. */
@@ -18,7 +18,7 @@ final class SignedSamlResponse {
 		);
 		openssl_pkey_export( $privateKey, $privateKeyPem );
 
-		$certificateRequest = openssl_csr_new( [ 'commonName' => 'pv-wpms-sso-test-idp' ], $privateKey );
+		$certificateRequest = openssl_csr_new( [ 'commonName' => 'pv-ms-sso-test-idp' ], $privateKey );
 		$certificate        = openssl_csr_sign( $certificateRequest, null, $privateKey, 1 );
 		openssl_x509_export( $certificate, $certificatePem );
 

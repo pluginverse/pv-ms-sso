@@ -1,4 +1,4 @@
-=== PV WPMS SSO ===
+=== Pluginverse Multisite Single-Sign-On ===
 Tags: multisite, sso, single sign-on, saml, login
 Requires at least: 6.5
 Tested up to: 7.1
@@ -13,7 +13,7 @@ Single sign-on for domain-mapped WordPress Multisite: sign in once, reach every 
 
 WordPress login cookies belong to one domain. On a multisite network with mapped domains, signing in on one site does nothing for the next: you type your password and pass two-factor again for every domain.
 
-PV WPMS SSO gives each network one identity site. When you open a site's login page, the page asks the identity site whether you already have a session there that may enter this site. If you do, you are signed in. If you do not, you see the normal WordPress login form.
+Pluginverse Multisite Single-Sign-On gives each network one identity site. When you open a site's login page, the page asks the identity site whether you already have a session there that may enter this site. If you do, you are signed in. If you do not, you see the normal WordPress login form.
 
 * **Automatic sign-in** across mapped domains, or a one-click "Continue as {name}" button, per network.
 * **No dead ends**: the single sign-on button appears only for people it will work for. Site-local users just see the WordPress login form.
@@ -30,11 +30,11 @@ This plugin requires WordPress Multisite and is network-activated. The SAML feat
 == Installation ==
 
 1. Upload the plugin ZIP under Network Admin > Plugins > Add New > Upload Plugin, or install it in `wp-content/plugins/`.
-2. Network Activate PV WPMS SSO.
+2. Network Activate Pluginverse Multisite Single-Sign-On.
 3. Open Network Admin > Settings > SSO to choose the identity site and who may use single sign-on.
 4. Test with an eligible account by signing in on the identity site, then opening another site's login page over HTTPS.
 
-See the [setup and customization docs](https://github.com/pluginverse/pv-wpms-sso-plugin#installation) for Composer, SAML, and multi-network setup.
+See the [setup and customization docs](https://github.com/pluginverse/pv-ms-sso#installation) for Composer, SAML, and multi-network setup.
 
 == Frequently Asked Questions ==
 
@@ -64,7 +64,7 @@ Two-factor runs on the site where you sign in, before any hand-over. A two-facto
 
 = Can I use the SSO buttons on a dark login page? =
 
-Yes. In the plugin that styles your login page or in a must-use plugin, add `add_filter( 'pv_wpms_sso/dark_mode', '__return_true' );` to apply dark styling to the SSO buttons and divider. For sites with different login designs, see the [per-site customization example](https://github.com/pluginverse/pv-wpms-sso-plugin/blob/main/docs/guides/customizing.md#match-a-dark-login-background).
+Yes. In the plugin that styles your login page or in a must-use plugin, add `add_filter( 'pv_ms_sso/dark_mode', '__return_true' );` to apply dark styling to the SSO buttons and divider. For sites with different login designs, see the [per-site customization example](https://github.com/pluginverse/pv-ms-sso/blob/main/docs/guides/customizing.md#match-a-dark-login-background).
 
 == Screenshots ==
 
@@ -82,7 +82,7 @@ Fixed:
 = 0.2.0 =
 Added:
 
-* Add the `pv_wpms_sso/dark_mode` filter for readable SSO buttons and divider on dark login backgrounds.
+* Add the `pv_ms_sso/dark_mode` filter for readable SSO buttons and divider on dark login backgrounds.
 
 Documentation:
 
@@ -94,7 +94,7 @@ Fixed:
 * Enforce local-session hand-off eligibility in `bridge_start`, `bridge_prove`, and `bridge_complete` (not only `login_redirect`), preventing one-site accounts from opening a hub session directly.
 * Enforce the 60-second maximum ticket lifetime (`exp - iat`) during ticket verification in `TicketSigner::verify()`.
 * Validate SAML responses before claiming the pending `AuthnRequest` atomically in `pv_wpms_sso_jti`, so invalid or wrong-key POSTs cannot burn a live request and concurrent replays cannot both succeed.
-* Establish the identity-site session when a valid SAML login is refused by a client site's destination scope, matching `pv_wpms_sso/saml_login` while still denying client access.
+* Establish the identity-site session when a valid SAML login is refused by a client site's destination scope, matching `pv_ms_sso/saml_login` while still denying client access.
 * Pass `client_blog_id` through `rest_url()` in the session probe and evaluate shared-origin subdirectory sites against the requested site (or all matching trusting sites on that origin when omitted).
 * Reject same-host protocol-relative URLs and query-only or fragment-only targets in `RedirectGuard`.
 * Preserve validated `pv_wpms_sso_checked` and `redirect_to` query parameters on `wp-login.php`'s `login_post` form action without disturbing query parameters added by other plugins, so failed password submissions keep SSO state and the requested destination.

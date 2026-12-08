@@ -1,6 +1,6 @@
 {
-    "name": "pluginverse/pv-wpms-sso",
-    "description": "Plugin Verse WordPress Multisite Single Sign On — one identity site, one login, signed single-use tickets into every site of a domain-mapped multisite or same-database multi-network install.",
+    "name": "pluginverse/pv-ms-sso",
+    "description": "Pluginverse Multisite Single-Sign-On — one identity site, one login, signed single-use tickets into every site of a domain-mapped multisite or same-database multi-network install.",
     "type": "wordpress-plugin",
     "license": "GPL-3.0-or-later",
     "keywords": [
@@ -11,10 +11,10 @@
         "single-sign-on",
         "saml"
     ],
-    "homepage": "https://github.com/pluginverse/pv-wpms-sso-plugin",
+    "homepage": "https://github.com/pluginverse/pv-ms-sso",
     "authors": [
         {
-            "name": "Plugin Verse",
+            "name": "Pluginverse",
             "homepage": "https://github.com/pluginverse"
         }
     ],
@@ -35,12 +35,12 @@
     },
     "autoload": {
         "psr-4": {
-            "PV\\WpmsSso\\": "src/"
+            "PV\\MsSso\\": "src/"
         }
     },
     "autoload-dev": {
         "psr-4": {
-            "PV\\WpmsSso\\Tests\\": "tests/"
+            "PV\\MsSso\\Tests\\": "tests/"
         }
     },
     "scripts": {

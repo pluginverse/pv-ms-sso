@@ -1,7 +1,7 @@
 ---
 title: "Plan: Rename to PV MS SSO"
 description: "Use Pluginverse Multisite Single-Sign-On and pv-ms-sso across distribution and tooling after the WordPress.org trademark rejection."
-status: in-progress
+status: done
 date: 2026-12-17
 size: bounded
 specs: ["single-sign-on", "saml-sso"]

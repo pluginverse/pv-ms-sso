@@ -26,7 +26,7 @@ require_once __DIR__ . '/../vendor/yoast/phpunit-polyfills/phpunitpolyfills-auto
 require_once $wpPhpUnitDir . '/includes/functions.php';
 
 tests_add_filter( 'muplugins_loaded', static function () {
-	require_once __DIR__ . '/../pv-wpms-sso.php';
+	require_once __DIR__ . '/../pv-ms-sso.php';
 } );
 
 // SSO is multisite-only; run integration tests in multisite mode.

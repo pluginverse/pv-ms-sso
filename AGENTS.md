@@ -2,7 +2,7 @@
 
 ## Purpose
 
-PV WPMS SSO (Plugin Verse WordPress Multisite Single Sign On) is a network-activated WordPress plugin that gives domain-mapped multisite — and same-database multi-network (wp-multi-network) — installs single sign-on: one identity site, one login (including two-factor), tickets into every site's session. Deployed from `pluginverse/pv-wpms-sso-plugin`.
+Pluginverse Multisite Single-Sign-On is a network-activated WordPress plugin that gives domain-mapped multisite — and same-database multi-network (wp-multi-network) — installs single sign-on: one identity site, one login (including two-factor), tickets into every site's session. Deployed from `pluginverse/pv-ms-sso`.
 
 ## Quick start
 
@@ -18,8 +18,8 @@ composer env:stop
 
 ## Repo layout
 
-- `pv-wpms-sso.php` — main plugin file: header, autoloader, hook wiring (the only file WordPress loads)
-- `src/` — `PV\WpmsSso` classes; runtime class-map autoloader, no Composer at runtime
+- `pv-ms-sso.php` — main plugin file: header, autoloader, hook wiring (the only file WordPress loads)
+- `src/` — `PV\MsSso` classes; runtime class-map autoloader, no Composer at runtime
 - `tests/` — PHPUnit: pure unit tests + wp-phpunit integration tests
 - `scripts/` — release tooling (`release.py`, `package.py`) and its tests
 - `docs/` — specs, decisions, plans, guides (see below)
@@ -72,7 +72,7 @@ Plugin-specific, binding:
 
 - PHP 8.2 floor, WordPress 6.5 floor, multisite only. `declare(strict_types=1)` in every `src/` file.
 - Hook callbacks are static `['Class', 'method']`; classes load at first fire, not at registration; no I/O in constructors (`.agents/skills/wordpress-performance/`).
-- All user-facing strings translatable under text domain `pv-wpms-sso`.
+- All user-facing strings translatable under text domain `pv-ms-sso`.
 - Signatures compared with `hash_equals`; redirects through `wp_safe_redirect` after `RedirectGuard` validation.
 
 ## Commits

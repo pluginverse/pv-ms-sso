@@ -3,7 +3,7 @@
     "@playwright/test": "^1.65.0",
     "@wordpress/env": "^12.1.0"
   },
-  "name": "pv-wpms-sso-tests",
+  "name": "pv-ms-sso-tests",
   "private": true,
   "license": "GPL-3.0-or-later",
   "scripts": {

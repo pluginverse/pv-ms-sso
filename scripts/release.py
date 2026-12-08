@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-PLUGIN_FILE = 'pv-wpms-sso.php'
+PLUGIN_FILE = 'pv-ms-sso.php'
 VERSION = re.compile(r'(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\Z')
 HEADER_VERSION = re.compile(r'^(\s*\*\s*Version:\s*)(\S+)(\s*)$', re.M)
 

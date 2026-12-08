@@ -104,13 +104,13 @@ jobs:
       - name: Install runtime dependencies only (bundled SAML library)
         run: composer install --no-dev --optimize-autoloader --no-interaction --no-progress
       - run: python3 scripts/package.py
-      - run: python3 scripts/package.py --verify dist/pv-wpms-sso.zip
+      - run: python3 scripts/package.py --verify dist/pv-ms-sso.zip
       - name: Extract release archive for Plugin Check
-        run: unzip -q dist/pv-wpms-sso.zip -d dist/plugin-check
+        run: unzip -q dist/pv-ms-sso.zip -d dist/plugin-check
       - name: Check packaged plugin
         uses: WordPress/plugin-check-action@v1
         with:
-          build-dir: ./dist/plugin-check/pv-wpms-sso
+          build-dir: ./dist/plugin-check/pv-ms-sso
           exclude-directories: vendor
 
   build:

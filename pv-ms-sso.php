@@ -1,19 +1,19 @@
 <?php
 /**
- * Plugin Name: PV WPMS SSO
- * Description: Plugin Verse WordPress Multisite Single Sign On — one identity site, one login, signed single-use tickets into every site of a domain-mapped multisite or same-database multi-network install.
+ * Plugin Name: Pluginverse Multisite Single-Sign-On
+ * Description: Pluginverse Multisite Single-Sign-On — one identity site, one login, signed single-use tickets into every site of a domain-mapped multisite or same-database multi-network install.
  * Version: 0.2.1
  * Requires at least: 6.5
  * Requires PHP: 8.2
- * Author: Plugin Verse
+ * Author: Pluginverse
  * Author URI: https://github.com/pluginverse
  * License: GPL-3.0-or-later
  * License URI: https://www.gnu.org/licenses/gpl-3.0.html
- * Text Domain: pv-wpms-sso
+ * Text Domain: pv-ms-sso
  * Network: true
  *
- * PV WPMS SSO — Plugin Verse WordPress Multisite Single Sign On
- * Copyright (C) 2026 Plugin Verse
+ * Pluginverse Multisite Single-Sign-On
+ * Copyright (C) 2026 Pluginverse
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -29,7 +29,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
 use function add_action;
 use function register_activation_hook;
@@ -41,7 +41,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 // composer.json declares the PHP floor, but installs without Composer do not enforce it.
 if ( PHP_VERSION_ID < 80200 ) { // @phpstan-ignore smaller.alwaysFalse
-	_doing_it_wrong( __FILE__, 'PV WPMS SSO requires PHP 8.2 or higher.', '0.1.0' );
+	_doing_it_wrong( __FILE__, 'Pluginverse Multisite Single-Sign-On requires PHP 8.2 or higher.', '0.1.0' );
 
 	return;
 }
@@ -83,16 +83,16 @@ function class_autoloader( string $class ): void {
 	}
 }
 
-spl_autoload_register( '\PV\WpmsSso\class_autoloader' );
+spl_autoload_register( '\PV\MsSso\class_autoloader' );
 
 /*
  * Composer runtime autoloader (onelogin/php-saml for external SSO).
  * The production build ships vendor/; a source checkout without it keeps
  * working — SAML features no-op via saml_library_available().
  */
-$pv_wpms_sso_composer_autoload = __DIR__ . '/vendor/autoload.php';
-if ( is_readable( $pv_wpms_sso_composer_autoload ) ) {
-	require_once $pv_wpms_sso_composer_autoload;
+$pv_ms_sso_composer_autoload = __DIR__ . '/vendor/autoload.php';
+if ( is_readable( $pv_ms_sso_composer_autoload ) ) {
+	require_once $pv_ms_sso_composer_autoload;
 }
 
 function saml_library_available(): bool {
@@ -115,5 +115,5 @@ add_filter( 'login_message', [ LoginScreen::class, 'filterLoginMessage' ] );
 add_action( 'network_admin_menu', [ SettingsPage::class, 'register' ] );
 
 if ( defined( 'WP_CLI' ) && WP_CLI ) {
-	\WP_CLI::add_command( 'pv-wpms-sso', '\PV\WpmsSso\Commands' );
+	\WP_CLI::add_command( 'pv-ms-sso', '\PV\MsSso\Commands' );
 }

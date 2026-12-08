@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
 use function add_filter;
 use function add_query_arg;
@@ -201,12 +201,12 @@ final class LoginScreen {
 
 		/** Filter the SSO button label; default "Sign in with {network name}". */
 		$buttonLabel = (string) apply_filters(
-			'pv_wpms_sso/button_label',
+			'pv_ms_sso/button_label',
 			self::hasCustomLabel()
 				? self::customLabel()
 				: sprintf(
 					/* translators: %s: network name. */
-					__( 'Sign in with %s', 'pv-wpms-sso' ),
+					__( 'Sign in with %s', 'pv-ms-sso' ),
 					$networkName
 				),
 			$networkName
@@ -222,7 +222,7 @@ final class LoginScreen {
 
 		$signedInLabel = sprintf(
 			/* translators: %s: user display name. */
-			__( 'Continue as %s', 'pv-wpms-sso' ),
+			__( 'Continue as %s', 'pv-ms-sso' ),
 			'%s'
 		);
 
@@ -230,19 +230,19 @@ final class LoginScreen {
 			$networkButtonHtml = '';
 		} elseif ( null !== $sessionHint ) {
 			$networkButtonHtml = sprintf(
-				'<a id="pv-wpms-sso-button" class="button pv-wpms-sso-button pv-wpms-sso-authenticated" href="%1$s">%2$s
-					<span class="pv-wpms-sso-label">%3$s</span>
+				'<a id="pv-ms-sso-button" class="button pv-ms-sso-button pv-ms-sso-authenticated" href="%1$s">%2$s
+					<span class="pv-ms-sso-label">%3$s</span>
 				</a>',
 				esc_url( $startUrl ),
-				'' !== $sessionHint['avatar_url'] ? sprintf( '<img class="pv-wpms-sso-avatar" src="%s" alt="" />', esc_url( $sessionHint['avatar_url'] ) ) : '',
+				'' !== $sessionHint['avatar_url'] ? sprintf( '<img class="pv-ms-sso-avatar" src="%s" alt="" />', esc_url( $sessionHint['avatar_url'] ) ) : '',
 				esc_html( sprintf( $signedInLabel, $sessionHint['display_name'] ) )
 			);
 		} else {
 			$networkButtonHtml = sprintf(
-				'<a id="pv-wpms-sso-button" class="button pv-wpms-sso-button" href="%1$s"
+				'<a id="pv-ms-sso-button" class="button pv-ms-sso-button" href="%1$s"
 					data-probe-url="%2$s"
 					data-signed-in-label="%3$s">
-					<span class="pv-wpms-sso-label">%4$s</span>
+					<span class="pv-ms-sso-label">%4$s</span>
 				</a>',
 				esc_url( $startUrl ),
 				esc_url( self::sessionProbeUrl() ),
@@ -252,8 +252,8 @@ final class LoginScreen {
 		}
 
 		$samlButtonHtml = $samlAvailable ? sprintf(
-			'<a id="pv-wpms-sso-saml-button" class="button pv-wpms-sso-button pv-wpms-sso-saml" href="%1$s">
-				<span class="pv-wpms-sso-label">%2$s</span>
+			'<a id="pv-ms-sso-saml-button" class="button pv-ms-sso-button pv-ms-sso-saml" href="%1$s">
+				<span class="pv-ms-sso-label">%2$s</span>
 			</a>',
 			esc_url( SamlFlow::startUrl() ),
 			esc_html( self::samlButtonLabel() )
@@ -265,21 +265,21 @@ final class LoginScreen {
 		 * @param bool $darkMode Whether to use the dark palette. Default false.
 		 * @param int  $blogId   Current site ID.
 		 */
-		$darkMode = apply_filters( 'pv_wpms_sso/dark_mode', false, get_current_blog_id() );
+		$darkMode = apply_filters( 'pv_ms_sso/dark_mode', false, get_current_blog_id() );
 
 		printf(
-			'<div id="pv-wpms-sso" class="%6$s">
-				<div class="pv-wpms-sso-separator" role="separator"><span>%1$s</span></div>
-				<div class="pv-wpms-sso-buttons">%2$s%3$s</div>
+			'<div id="pv-ms-sso" class="%6$s">
+				<div class="pv-ms-sso-separator" role="separator"><span>%1$s</span></div>
+				<div class="pv-ms-sso-buttons">%2$s%3$s</div>
 			</div>
 			<style>%4$s</style>
 			<script>%5$s</script>',
-			esc_html__( 'or', 'pv-wpms-sso' ),
+			esc_html__( 'or', 'pv-ms-sso' ),
 			$networkButtonHtml, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built above from escaped parts.
 			$samlButtonHtml, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built above from escaped parts.
 			self::buttonCss(), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Static stylesheet without request data.
 			self::probeScript(), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Static script without request data.
-			esc_attr( true === $darkMode ? 'pv-wpms-sso pv-wpms-sso-dark' : 'pv-wpms-sso' )
+			esc_attr( true === $darkMode ? 'pv-ms-sso pv-ms-sso-dark' : 'pv-ms-sso' )
 		);
 	}
 
@@ -292,7 +292,7 @@ final class LoginScreen {
 
 		return '' !== $samlSettings['button_label']
 			? $samlSettings['button_label']
-			: __( 'Sign in with OneLogin', 'pv-wpms-sso' );
+			: __( 'Sign in with OneLogin', 'pv-ms-sso' );
 	}
 
 	/**
@@ -362,71 +362,71 @@ final class LoginScreen {
 		return match ( $errorCode ) {
 			AuthorizeEndpoint::ERROR_UNTRUSTED_CLIENT => __(
 				'This site is not configured to use network single sign-on. Contact the network administrator.',
-				'pv-wpms-sso'
+				'pv-ms-sso'
 			),
 			AuthorizeEndpoint::ERROR_ACCESS_DENIED, ClientFlow::ERROR_NOT_ALLOWED => __(
 				'Your account is not allowed to use network single sign-on for this site.',
-				'pv-wpms-sso'
+				'pv-ms-sso'
 			),
 			ClientFlow::ERROR_INVALID_STATE => __(
 				'The single sign-on attempt timed out or was already used. Try again.',
-				'pv-wpms-sso'
+				'pv-ms-sso'
 			),
 			ClientFlow::ERROR_INVALID_TICKET => __(
 				'The single sign-on response was invalid or expired. Try again.',
-				'pv-wpms-sso'
+				'pv-ms-sso'
 			),
 			ClientFlow::ERROR_REPLAYED_TICKET => __(
 				'The single sign-on response was already used. Start again.',
-				'pv-wpms-sso'
+				'pv-ms-sso'
 			),
 			SamlProvider::ERROR_INVALID_RESPONSE => __(
 				'The single sign-on response from the identity provider was invalid or expired. Try again.',
-				'pv-wpms-sso'
+				'pv-ms-sso'
 			),
 			SamlProvider::ERROR_UNKNOWN_USER => __(
 				'No account matches your identity-provider sign-in. Contact the network administrator.',
-				'pv-wpms-sso'
+				'pv-ms-sso'
 			),
 			default => null,
 		};
 	}
 
 	private static function buttonCss(): string {
-		return '.pv-wpms-sso{width:320px;max-width:100%;margin:16px auto;padding:0;box-sizing:border-box}
-.pv-wpms-sso-separator{position:relative;text-align:center;margin:8px 0}
-.pv-wpms-sso-separator:before{content:"";position:absolute;top:50%;left:0;width:100%;border-top:1px solid #dcdcde}
-.pv-wpms-sso-separator span{position:relative;background:#f0f0f1;padding:0 8px;color:#787c82;font-size:12px}
-.pv-wpms-sso-buttons{display:grid;gap:8px}
-.pv-wpms-sso-button{display:flex!important;align-items:center;justify-content:center;gap:8px;width:100%;height:36px;line-height:2;padding:0 16px}
-.pv-wpms-sso-avatar{width:20px;height:20px;border-radius:50%;flex:none}
+		return '.pv-ms-sso{width:320px;max-width:100%;margin:16px auto;padding:0;box-sizing:border-box}
+.pv-ms-sso-separator{position:relative;text-align:center;margin:8px 0}
+.pv-ms-sso-separator:before{content:"";position:absolute;top:50%;left:0;width:100%;border-top:1px solid #dcdcde}
+.pv-ms-sso-separator span{position:relative;background:#f0f0f1;padding:0 8px;color:#787c82;font-size:12px}
+.pv-ms-sso-buttons{display:grid;gap:8px}
+.pv-ms-sso-button{display:flex!important;align-items:center;justify-content:center;gap:8px;width:100%;height:36px;line-height:2;padding:0 16px}
+.pv-ms-sso-avatar{width:20px;height:20px;border-radius:50%;flex:none}
 
-.pv-wpms-sso-dark .pv-wpms-sso-separator {
+.pv-ms-sso-dark .pv-ms-sso-separator {
 	display: flex;
 	align-items: center;
 }
-.pv-wpms-sso-dark .pv-wpms-sso-separator::before,
-.pv-wpms-sso-dark .pv-wpms-sso-separator::after {
+.pv-ms-sso-dark .pv-ms-sso-separator::before,
+.pv-ms-sso-dark .pv-ms-sso-separator::after {
 	content: "";
 	position: static;
 	width: auto;
 	flex: 1;
 	border-top: 1px solid #9dadbb;
 }
-.pv-wpms-sso-dark .pv-wpms-sso-separator span {
+.pv-ms-sso-dark .pv-ms-sso-separator span {
 	background: transparent;
 	color: #e2e8f0;
 }
-#pv-wpms-sso.pv-wpms-sso-dark .pv-wpms-sso-button {
+#pv-ms-sso.pv-ms-sso-dark .pv-ms-sso-button {
 	background: #1d2c38;
 	border-color: #9dadbb;
 	color: #f0f6fc;
 }
-#pv-wpms-sso.pv-wpms-sso-dark .pv-wpms-sso-button:hover,
-#pv-wpms-sso.pv-wpms-sso-dark .pv-wpms-sso-button:active {
+#pv-ms-sso.pv-ms-sso-dark .pv-ms-sso-button:hover,
+#pv-ms-sso.pv-ms-sso-dark .pv-ms-sso-button:active {
 	background: #2d4355;
 }
-#pv-wpms-sso.pv-wpms-sso-dark .pv-wpms-sso-button:focus-visible {
+#pv-ms-sso.pv-ms-sso-dark .pv-ms-sso-button:focus-visible {
 	outline: 2px solid #9ecbff;
 	outline-offset: 2px;
 	box-shadow: none;
@@ -435,22 +435,22 @@ final class LoginScreen {
 
 	private static function probeScript(): string {
 		return '(function(){
-	var button=document.getElementById(\'pv-wpms-sso-button\');
+	var button=document.getElementById(\'pv-ms-sso-button\');
 	if(!button||!button.dataset.probeUrl||!window.fetch){return;}
 	fetch(button.dataset.probeUrl,{credentials:\'include\',cache:\'no-store\'})
 		.then(function(response){return response.ok?response.json():null;})
 		.then(function(session){
 			if(!session||!session.authenticated){return;}
-			var label=button.querySelector(\'.pv-wpms-sso-label\');
+			var label=button.querySelector(\'.pv-ms-sso-label\');
 			if(label){label.textContent=button.dataset.signedInLabel.replace(\'%s\',session.display_name||\'\');}
 			if(session.avatar_url){
 				var avatar=document.createElement(\'img\');
 				avatar.src=session.avatar_url;
 				avatar.alt=\'\';
-				avatar.className=\'pv-wpms-sso-avatar\';
+				avatar.className=\'pv-ms-sso-avatar\';
 				button.prepend(avatar);
 			}
-			button.classList.add(\'pv-wpms-sso-authenticated\');
+			button.classList.add(\'pv-ms-sso-authenticated\');
 		})
 		.catch(function(){/* stay on the default label */});
 })();';

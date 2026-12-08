@@ -2,17 +2,17 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso\Tests\Integration;
+namespace PV\MsSso\Tests\Integration;
 
-use PV\WpmsSso\AuthorizeEndpoint;
-use PV\WpmsSso\ClientFlow;
-use PV\WpmsSso\JtiTable;
-use PV\WpmsSso\KeyStore;
-use PV\WpmsSso\SessionEndpoint;
-use PV\WpmsSso\Settings;
-use PV\WpmsSso\StateStore;
-use PV\WpmsSso\Ticket;
-use PV\WpmsSso\TicketSigner;
+use PV\MsSso\AuthorizeEndpoint;
+use PV\MsSso\ClientFlow;
+use PV\MsSso\JtiTable;
+use PV\MsSso\KeyStore;
+use PV\MsSso\SessionEndpoint;
+use PV\MsSso\Settings;
+use PV\MsSso\StateStore;
+use PV\MsSso\Ticket;
+use PV\MsSso\TicketSigner;
 use WP_Error;
 use WP_REST_Request;
 use WP_UnitTestCase;

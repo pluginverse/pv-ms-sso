@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
 use function get_current_blog_id;
 use function register_rest_route;
@@ -20,7 +20,7 @@ final class SamlMetadata {
 	public const ROUTE = '/saml/metadata';
 
 	public static function registerRoutes(): void {
-		if ( ! \PV\WpmsSso\saml_library_available() ) {
+		if ( ! \PV\MsSso\saml_library_available() ) {
 			return;
 		}
 
@@ -42,7 +42,7 @@ final class SamlMetadata {
 		if ( get_current_blog_id() !== ClientFlow::idpBlogIdForThisSite() ) {
 			return new WP_Error(
 				'pv_wpms_sso_sp_not_here',
-				__( 'SAML metadata is served on the identity site of this network.', 'pv-wpms-sso' ),
+				__( 'SAML metadata is served on the identity site of this network.', 'pv-ms-sso' ),
 				[ 'status' => 404 ]
 			);
 		}

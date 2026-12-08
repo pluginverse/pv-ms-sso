@@ -7,14 +7,14 @@ spec = importlib.util.spec_from_file_location('release', Path(__file__).resolve(
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
 
-HEADER = '<?php\n/**\n * Plugin Name: PV WPMS SSO\n * Version: 0.1.0\n */\n_doing_it_wrong( __FILE__, "x", \'0.1.0\' );\n'
+HEADER = '<?php\n/**\n * Plugin Name: Pluginverse Multisite Single-Sign-On\n * Version: 0.1.0\n */\n_doing_it_wrong( __FILE__, "x", \'0.1.0\' );\n'
 
-README = '=== PV WPMS SSO ===\nStable tag: 0.1.0\n\n== Changelog ==\n\n= 0.1.0 =\n* Initial release.\n'
+README = '=== Pluginverse Multisite Single-Sign-On ===\nStable tag: 0.1.0\n\n== Changelog ==\n\n= 0.1.0 =\n* Initial release.\n'
 
 
 def project(root, changelog):
     (root / 'CHANGELOG.md').write_text(changelog)
-    (root / 'pv-wpms-sso.php').write_text(HEADER)
+    (root / 'pv-ms-sso.php').write_text(HEADER)
     (root / 'readme.txt').write_text(README)
 
 
@@ -33,7 +33,7 @@ class ReleaseTest(unittest.TestCase):
             changelog = (root / 'CHANGELOG.md').read_text()
             self.assertEqual(release.notes(changelog, '0.1.0'), '### Added\n\n- First.')
             self.assertIn('## [Unreleased]\n\n## [0.1.0] - 2026-11-10\n', changelog)
-            self.assertEqual((root / 'pv-wpms-sso.php').read_text(), HEADER)
+            self.assertEqual((root / 'pv-ms-sso.php').read_text(), HEADER)
             with self.assertRaises(ValueError):
                 release.prepare(root, '0.1.0', '2026-11-10')
 
@@ -42,7 +42,7 @@ class ReleaseTest(unittest.TestCase):
             root = Path(temp)
             project(root, '## [Unreleased]\n\n- Next.\n\n## [0.1.0] - 2026-11-10\n\n- First.\n')
             release.prepare(root, '0.2.0', '2026-12-01')
-            header = (root / 'pv-wpms-sso.php').read_text()
+            header = (root / 'pv-ms-sso.php').read_text()
             self.assertIn(' * Version: 0.2.0\n', header)
             self.assertIn("'0.1.0' );", header)
             readme = (root / 'readme.txt').read_text()
@@ -62,7 +62,7 @@ class ReleaseTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.prepare(root, '0.0.9', '2026-12-01')
             self.assertEqual((root / 'CHANGELOG.md').read_text(), '## [Unreleased]\n\n- Next.\n')
-            self.assertEqual((root / 'pv-wpms-sso.php').read_text(), HEADER)
+            self.assertEqual((root / 'pv-ms-sso.php').read_text(), HEADER)
             self.assertEqual((root / 'readme.txt').read_text(), README)
 
 

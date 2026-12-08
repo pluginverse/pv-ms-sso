@@ -2,15 +2,15 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso\Tests\Integration;
+namespace PV\MsSso\Tests\Integration;
 
-use PV\WpmsSso\AuthorizeEndpoint;
-use PV\WpmsSso\ClientFlow;
-use PV\WpmsSso\LoginScreen;
-use PV\WpmsSso\SessionCheck;
-use PV\WpmsSso\Settings;
-use PV\WpmsSso\Tests\Support\JourneyFixture;
-use PV\WpmsSso\Ticket;
+use PV\MsSso\AuthorizeEndpoint;
+use PV\MsSso\ClientFlow;
+use PV\MsSso\LoginScreen;
+use PV\MsSso\SessionCheck;
+use PV\MsSso\Settings;
+use PV\MsSso\Tests\Support\JourneyFixture;
+use PV\MsSso\Ticket;
 use WP_REST_Request;
 
 /** @group SSO-010 */
@@ -119,8 +119,8 @@ final class SessionCheckFlowTest extends JourneyFixture {
 
 	/** @group SSO-011 */
 	public function testLoginScreenHasNoNetworkButtonWithoutAVouchedSession(): void {
-		self::assertStringNotContainsString( 'pv-wpms-sso-button', $this->renderedLoginScreen( SessionCheck::RESULT_NONE ) );
-		self::assertStringNotContainsString( 'pv-wpms-sso-button', $this->renderedLoginScreen( str_repeat( 'a', 32 ) ) );
+		self::assertStringNotContainsString( 'pv-ms-sso-button', $this->renderedLoginScreen( SessionCheck::RESULT_NONE ) );
+		self::assertStringNotContainsString( 'pv-ms-sso-button', $this->renderedLoginScreen( str_repeat( 'a', 32 ) ) );
 	}
 
 	public function testLoginScreenOffersOneClickForAVouchedSession(): void {
@@ -131,8 +131,8 @@ final class SessionCheckFlowTest extends JourneyFixture {
 			avatarUrl: 'https://avatars.example.test/alex.png', state: 'check-state', ticketId: 'jti', issuedAt: time(), expiresAt: time() + 60,
 		) );
 		$html = $this->renderedLoginScreen( $token );
-		self::assertStringContainsString( 'id="pv-wpms-sso" class="pv-wpms-sso"', $html );
-		self::assertStringContainsString( 'id="pv-wpms-sso-button"', $html );
+		self::assertStringContainsString( 'id="pv-ms-sso" class="pv-ms-sso"', $html );
+		self::assertStringContainsString( 'id="pv-ms-sso-button"', $html );
 		self::assertStringContainsString( 'Continue as Alex &lt;b&gt;Rivera&lt;/b&gt;', $html );
 		self::assertStringContainsString( 'src="https://avatars.example.test/alex.png"', $html );
 		self::assertStringContainsString( 'pv_wpms_sso=start', $html );
@@ -142,7 +142,7 @@ final class SessionCheckFlowTest extends JourneyFixture {
 	public function testDisablingTheCheckRestoresTheAlwaysVisibleButton(): void {
 		add_filter( SessionCheck::ENABLED_FILTER, '__return_false' );
 		$html = $this->renderedLoginScreen( '' );
-		self::assertStringContainsString( 'id="pv-wpms-sso-button"', $html );
+		self::assertStringContainsString( 'id="pv-ms-sso-button"', $html );
 		self::assertStringContainsString( 'data-probe-url', $html );
 		self::assertStringContainsString( 'client_blog_id=' . $this->sites['Southmountain'], $html );
 	}

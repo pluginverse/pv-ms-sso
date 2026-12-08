@@ -2,7 +2,7 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
 use function absint;
 use function add_query_arg;
@@ -35,7 +35,7 @@ final class SamlFlow {
 	public const START_ACTION      = 'pv_wpms_sso_saml_start';
 
 	public static function handleRequest(): void {
-		if ( ! \PV\WpmsSso\saml_library_available() ) {
+		if ( ! \PV\MsSso\saml_library_available() ) {
 			return;
 		}
 
@@ -115,7 +115,7 @@ final class SamlFlow {
 	 * on client sites the network SSO toggle gates every SSO button.
 	 */
 	public static function samlButtonAvailableForThisSite(): bool {
-		if ( ! \PV\WpmsSso\saml_library_available() || ! Settings::isEnabled() ) {
+		if ( ! \PV\MsSso\saml_library_available() || ! Settings::isEnabled() ) {
 			return false;
 		}
 

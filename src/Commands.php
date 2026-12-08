@@ -2,16 +2,15 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso;
+namespace PV\MsSso;
 
-use function defined;
 use function get_current_network_id;
 use function get_site_url;
 use function sprintf;
 use WP_CLI;
 
 /**
- * WP-CLI commands: `wp pv-wpms-sso status` and `wp pv-wpms-sso rotate-key`.
+ * WP-CLI commands: `wp pv-ms-sso status` and `wp pv-ms-sso rotate-key`.
  * Registered from the main plugin file when WP_CLI is defined.
  */
 final class Commands {
@@ -26,8 +25,8 @@ final class Commands {
 	 *
 	 * ## EXAMPLES
 	 *
-	 *     wp pv-wpms-sso status
-	 *     wp pv-wpms-sso status --network_id=2
+	 *     wp pv-ms-sso status
+	 *     wp pv-ms-sso status --network_id=2
 	 *
 	 * @param array<int, string> $args       positional arguments (unused)
 	 * @param array<string, string> $assocArgs flags
@@ -47,13 +46,13 @@ final class Commands {
 		WP_CLI::log( sprintf( '  automatic sign-in: %s', $settings['auto_sign_in'] ? 'yes' : 'no' ) );
 		WP_CLI::log( sprintf( '  button label: %s', '' !== $settings['button_label'] ? $settings['button_label'] : '(default: "Sign in with {network name}")' ) );
 		WP_CLI::log( sprintf( '  identity site: blog %d (%s)', $idpBlogId, get_site_url( $idpBlogId ) ) );
-		WP_CLI::log( sprintf( '  signing key: %s%s', $keyFingerprint, defined( KeyStore::CONSTANT_NAME ) ? ' (from wp-config constant)' : '' ) );
+		WP_CLI::log( sprintf( '  signing key: %s%s', $keyFingerprint, KeyStore::hasConfiguredKey() ? ' (from wp-config constant)' : '' ) );
 
 		$idpSite      = get_blog_details( $idpBlogId );
 		$idpNetworkId = $idpSite instanceof \WP_Site ? (int) $idpSite->site_id : $networkId;
-		$samlSettings = \PV\WpmsSso\SamlSettings::forNetwork( $idpNetworkId );
+		$samlSettings = \PV\MsSso\SamlSettings::forNetwork( $idpNetworkId );
 
-		WP_CLI::log( sprintf( '  saml: %s%s', $samlSettings['enabled'] ? 'enabled' : 'disabled', \PV\WpmsSso\SamlSettings::isConfigured( $idpNetworkId ) ? '' : ' (incomplete configuration)' ) );
+		WP_CLI::log( sprintf( '  saml: %s%s', $samlSettings['enabled'] ? 'enabled' : 'disabled', \PV\MsSso\SamlSettings::isConfigured( $idpNetworkId ) ? '' : ' (incomplete configuration)' ) );
 		if ( '' !== $samlSettings['idp_entity_id'] ) {
 			WP_CLI::log( sprintf( '    idp entity: %s', $samlSettings['idp_entity_id'] ) );
 		}
@@ -70,8 +69,8 @@ final class Commands {
 	 *
 	 * ## EXAMPLES
 	 *
-	 *     wp pv-wpms-sso rotate-key
-	 *     wp pv-wpms-sso rotate-key --idp_blog_id=1
+	 *     wp pv-ms-sso rotate-key
+	 *     wp pv-ms-sso rotate-key --idp_blog_id=1
 	 *
 	 * @param array<int, string> $args       positional arguments (unused)
 	 * @param array<string, string> $assocArgs flags
@@ -81,8 +80,8 @@ final class Commands {
 			? (int) $assocArgs['idp_blog_id']
 			: Settings::resolveIdpBlogId( get_current_network_id() );
 
-		if ( defined( KeyStore::CONSTANT_NAME ) ) {
-			WP_CLI::error( 'PV_WPMS_SSO_KEY is defined in wp-config; rotate the key there instead.' );
+		if ( KeyStore::hasConfiguredKey() ) {
+			WP_CLI::error( 'The signing key is configured in wp-config. Rotate it there.' );
 		}
 
 		$newKey    = KeyStore::rotateForBlog( $idpBlogId );

@@ -2,14 +2,27 @@
 
 declare( strict_types=1 );
 
-namespace PV\WpmsSso\Tests\Integration;
+namespace PV\MsSso\Tests\Integration;
 
-use PV\WpmsSso\KeyStore;
-use PV\WpmsSso\SamlSettings;
-use PV\WpmsSso\Settings;
+use PV\MsSso\KeyStore;
+use PV\MsSso\SamlSettings;
+use PV\MsSso\Settings;
 use WP_UnitTestCase;
 
 final class KeyStoreAndSettingsTest extends WP_UnitTestCase {
+
+	public function testRenamedPluginReadsSettingsAndKeyFromExistingInstall(): void {
+		$networkId   = get_current_network_id();
+		$mainSiteId  = get_main_site_id( $networkId );
+		$existingKey = str_repeat( 'ab', 32 );
+		update_network_option( $networkId, 'pv_wpms_sso', [ 'button_label' => 'Existing SSO' ] );
+		update_network_option( $networkId, 'pv_wpms_sso_saml', [ 'button_label' => 'Existing SAML' ] );
+		update_blog_option( $mainSiteId, 'pv_wpms_sso_key', $existingKey );
+
+		self::assertSame( 'Existing SSO', Settings::forNetwork( $networkId )['button_label'] );
+		self::assertSame( 'Existing SAML', SamlSettings::forNetwork( $networkId )['button_label'] );
+		self::assertSame( $existingKey, KeyStore::getForBlog( $mainSiteId ) );
+	}
 
 	public function testKeyIsGeneratedOnceAndStablePerIdpBlog(): void {
 		$mainSiteId = get_main_site_id( get_current_network_id() );

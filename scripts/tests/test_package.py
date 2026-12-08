@@ -13,7 +13,7 @@ spec.loader.exec_module(package)
 
 def project(root, dev=False):
     files = {
-        'pv-wpms-sso.php': '<?php\n/**\n * Version: 0.1.0\n */\n',
+        'pv-ms-sso.php': '<?php\n/**\n * Version: 0.1.0\n */\n',
         'uninstall.php': '<?php\n',
         'readme.txt': '=== Plugin ===\nStable tag: 0.1.0\n',
         'LICENSE.txt': 'GPL\n',
@@ -46,17 +46,17 @@ class PackageTest(unittest.TestCase):
             version, files = package.files_and_version(root, 'v0.1.0')
             self.assertEqual(version, '0.1.0')
             self.assertEqual(sorted(files), [
-                'pv-wpms-sso/CHANGELOG.md',
-                'pv-wpms-sso/LICENSE.txt',
-                'pv-wpms-sso/README.md',
-                'pv-wpms-sso/composer.json',
-                'pv-wpms-sso/pv-wpms-sso.php',
-                'pv-wpms-sso/readme.txt',
-                'pv-wpms-sso/src/Ticket.php',
-                'pv-wpms-sso/uninstall.php',
-                'pv-wpms-sso/vendor/autoload.php',
-                'pv-wpms-sso/vendor/composer/installed.json',
-                'pv-wpms-sso/vendor/onelogin/php-saml/src/Saml2/Auth.php',
+                'pv-ms-sso/CHANGELOG.md',
+                'pv-ms-sso/LICENSE.txt',
+                'pv-ms-sso/README.md',
+                'pv-ms-sso/composer.json',
+                'pv-ms-sso/pv-ms-sso.php',
+                'pv-ms-sso/readme.txt',
+                'pv-ms-sso/src/Ticket.php',
+                'pv-ms-sso/uninstall.php',
+                'pv-ms-sso/vendor/autoload.php',
+                'pv-ms-sso/vendor/composer/installed.json',
+                'pv-ms-sso/vendor/onelogin/php-saml/src/Saml2/Auth.php',
             ])
 
     def test_tag_must_match_the_plugin_header(self):
@@ -112,7 +112,7 @@ class PackageTest(unittest.TestCase):
             copy.write_text(script.read_text())
             run = lambda *arguments: subprocess.run([sys.executable, str(copy), *arguments], capture_output=True, text=True)
             self.assertEqual(run().returncode, 0)
-            archive = str(root / 'dist' / 'pv-wpms-sso.zip')
+            archive = str(root / 'dist' / 'pv-ms-sso.zip')
             self.assertEqual(run('--verify', archive).returncode, 0)
             (root / 'vendor' / 'composer' / 'installed.json').write_text('{"packages": [], "dev": false, "note": "regenerated"}')
             self.assertEqual(run('--verify', archive).returncode, 0)
