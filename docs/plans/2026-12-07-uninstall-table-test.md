@@ -1,7 +1,7 @@
 ---
 title: "Plan: Isolate the uninstall table test"
 description: "Verify that uninstall removes the replay table within the WordPress test transaction."
-status: in-progress
+status: done
 date: 2026-12-07
 size: trivial
 specs: []
