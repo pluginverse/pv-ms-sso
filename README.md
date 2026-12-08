@@ -43,7 +43,7 @@ With Composer, add the repository and require a tagged version:
 
 ```sh
 composer config repositories.pv-wpms-sso vcs https://github.com/pluginverse/pv-wpms-sso-plugin
-composer require pluginverse/pv-wpms-sso:^0.1
+composer require pluginverse/pv-wpms-sso:^0.2
 ```
 
 Composer installs the SAML library into your project's `vendor/`; details and requirements are in [Releasing](docs/guides/releasing.md#composer). From a clone, run `composer install --no-dev` inside the plugin folder.
@@ -58,13 +58,11 @@ Composer installs the SAML library into your project's `vendor/`; details and re
 | Automatic sign-in | on (sign in at once) / off (show "Continue as {name}") | on |
 | Button label | free text | "Sign in with {network name}" |
 
-For platforms that forbid database-stored secrets, define in wp-config:
+For cross-network SSO with wp-multi-network on the same database, point each participating network at the same identity site. Check **Who can use single sign-on** on each destination network, since those settings control access to its sites.
 
-```php
-define( 'PV_WPMS_SSO_KEY', bin2hex( random_bytes( 32 ) ) ); // 64 hex chars
-```
+After saving, sign in on the identity site and open another site's `wp-login.php` over HTTPS. With an eligible account, expect automatic sign-in or the **Continue as** button, depending on the destination network's settings. `wp pv-wpms-sso status --url=https://client.example.com` shows the effective settings for that site.
 
-Cross-network (wp-multi-network, same database): in network B's settings, set the identity site to a site of network A. That's it — the client network's setting **is** the registration.
+If your platform keeps signing keys outside the database, use a stable secret for `PV_WPMS_SSO_KEY`. See [Signing key setup](https://github.com/pluginverse/pv-wpms-sso-plugin/blob/main/docs/guides/customizing.md#configure-a-signing-key).
 
 ## External SSO (SAML)
 
@@ -82,10 +80,10 @@ Users signing in through SAML pass the same destination-network scope as everyon
 
 ### Filters
 
-- `pv_wpms_sso/button_label` — the SSO button label (default: "Sign in with {network name}").
+- `pv_wpms_sso/button_label` (string, $network_name) — filters the configured network button label or its default, "Sign in with {network name}".
 - `pv_wpms_sso/dark_mode` (bool, $blog_id) — return `true` to use dark-background styling for the network and SAML buttons and their divider. Defaults to `false` (light styling). `$blog_id` is the current login site's ID.
 - `pv_wpms_sso/user_may_sso` (bool, $user_id, $client_blog_id) — override the scope policy; applies at mint and redemption.
-- `pv_wpms_sso/check_session_on_login_page` (bool, $blog_id) — return false to stop login pages asking the identity site; the classic always-visible button returns.
+- `pv_wpms_sso/check_session_on_login_page` (bool, $blog_id) — return `false` to skip the automatic login-page redirect and show the network button on eligible client login screens.
 - `pv_wpms_sso/hand_off_local_login` (bool, $user, $source_blog_id) — whether a completed local login is handed off to the identity site. Default: super admins of any network using that identity site, and multi-site members unless the scope is super admins only. Return true for staff your platform grants network reach some other way.
 - `pv_wpms_sso/allowed_redirect_hosts` — extra allowed redirect hosts (list of `host` / `host:port`), empty by default.
 
@@ -94,6 +92,8 @@ To enable dark styling across your install, add this to a must-use plugin or the
 ```php
 add_filter( 'pv_wpms_sso/dark_mode', '__return_true' );
 ```
+
+See [Customization](https://github.com/pluginverse/pv-wpms-sso-plugin/blob/main/docs/guides/customizing.md) for per-site styling, custom labels, and session-check examples.
 
 ### Actions
 

@@ -32,6 +32,9 @@ This plugin requires WordPress Multisite and is network-activated. The SAML feat
 1. Upload the plugin ZIP under Network Admin > Plugins > Add New > Upload Plugin, or install it in `wp-content/plugins/`.
 2. Network Activate PV WPMS SSO.
 3. Open Network Admin > Settings > SSO to choose the identity site and who may use single sign-on.
+4. Test with an eligible account by signing in on the identity site, then opening another site's login page over HTTPS.
+
+See the [setup and customization docs](https://github.com/pluginverse/pv-wpms-sso-plugin#installation) for Composer, SAML, and multi-network setup.
 
 == Frequently Asked Questions ==
 
@@ -58,6 +61,10 @@ Yes. Each network designates its own identity site, and sign-in never crosses be
 = Which two-factor plugins work? =
 
 Two-factor runs on the site where you sign in, before any hand-over. A two-factor plugin must finish through WordPress's standard `login_redirect` filter for the hand-over to the identity site to start.
+
+= Can I use the SSO buttons on a dark login page? =
+
+Yes. In the plugin that styles your login page or in a must-use plugin, add `add_filter( 'pv_wpms_sso/dark_mode', '__return_true' );` to apply dark styling to the SSO buttons and divider. For sites with different login designs, see the [per-site customization example](https://github.com/pluginverse/pv-wpms-sso-plugin/blob/main/docs/guides/customizing.md#match-a-dark-login-background).
 
 == Screenshots ==
 

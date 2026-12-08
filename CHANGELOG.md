@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Add the `pv_wpms_sso/dark_mode` filter for readable SSO buttons and divider on dark login backgrounds.
 
+### Documentation
+
+- Document multisite setup, per-site login styling, button labels, and session-check customization. Clarify that a configured signing key must use a stable secret.
+
 ## [0.1.1] - 2026-12-07
 
 ### Fixed

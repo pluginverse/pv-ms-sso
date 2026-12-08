@@ -56,7 +56,7 @@ The package is `pluginverse/pv-wpms-sso`, type `wordpress-plugin`; a pushed tag 
 ```json
 {
     "repositories": [ { "type": "vcs", "url": "https://github.com/pluginverse/pv-wpms-sso-plugin" } ],
-    "require": { "pluginverse/pv-wpms-sso": "^0.1" }
+    "require": { "pluginverse/pv-wpms-sso": "^0.2" }
 }
 ```
 
