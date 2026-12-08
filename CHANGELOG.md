@@ -10,6 +10,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Use PV Multisite Single-Sign-On as the WordPress plugin and directory display name.
 
+### Fixed
+
+- Clean up the root site's `wp_options` signing key and transients during uninstall (previously skipped by the table-name `LIKE` pattern), flush signing keys via `delete_blog_option()`, and use `%i`/`%s` prepared SQL statements in `uninstall.php`.
+- Route all remaining SSO and SAML redirects through `RedirectGuard` and `wp_safe_redirect()`.
+- Unslash and sanitize all superglobal inputs across `SettingsPage`, `SamlProvider`, `SessionCheck`, `SamlFlow`, `ClientFlow`, `LocalSessionBridge`, and `LoginScreen` (including the SAML certificate textarea and `REQUEST_METHOD`).
+
+### Documentation
+
+- Add [WordPress.org review notes](docs/guides/wordpress-org-review.md) documenting genuine Plugin Check false positives for directory submissions.
+
 ## [0.3.0] - 2026-12-17
 
 ### Changed

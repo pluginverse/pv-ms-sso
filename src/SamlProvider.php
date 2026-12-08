@@ -18,13 +18,14 @@ use function is_array;
 use function is_int;
 use function is_ssl;
 use function is_string;
+use function sanitize_text_field;
 use function set_transient;
 use function time;
 use function wp_login_url;
-use function wp_redirect;
 use function wp_safe_redirect;
 use function wp_set_auth_cookie;
 use function wp_set_current_user;
+use function wp_unslash;
 use OneLogin\Saml2\AuthnRequest;
 use OneLogin\Saml2\Error as SamlError;
 use OneLogin\Saml2\Response as Saml2Response;
@@ -142,7 +143,13 @@ final class SamlProvider {
 
 	/** @param int|null $clientBlogId the originating site, when started from a client */
 	public static function start( ?int $clientBlogId, string $state ): never {
-		wp_redirect( self::startRedirectUrl( $clientBlogId, $state ) );
+		$redirectUrl = self::startRedirectUrl( $clientBlogId, $state );
+		$idpSsoUrl   = SamlSettings::forNetwork( get_current_network_id() )['idp_sso_url'];
+
+		if ( '' !== $idpSsoUrl ) {
+			RedirectGuard::allowUrlHostRedirect( $redirectUrl, $idpSsoUrl );
+		}
+		wp_safe_redirect( $redirectUrl );
 		exit;
 	}
 
@@ -271,8 +278,10 @@ final class SamlProvider {
 	 * this site's dashboard when the flow started here.
 	 */
 	public static function consumeAcs(): never {
+		// Cross-site SAML 2.0 HTTP-POST ACS from an external IdP cannot carry a WordPress nonce.
+		// Forgery and replay are blocked by strict XML-DSig verification, InResponseTo matching, and atomic JTI claiming.
 		$postedResponse = isset( $_POST['SAMLResponse'] ) && is_string( $_POST['SAMLResponse'] )
-			? $_POST['SAMLResponse']
+			? sanitize_text_field( wp_unslash( $_POST['SAMLResponse'] ) )
 			: '';
 
 		$result = self::processSamlResponse( $postedResponse );

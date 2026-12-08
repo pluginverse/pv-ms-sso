@@ -25,7 +25,12 @@ final class RedirectGuard {
 
 	/** Authorize one generated cross-domain hop to a registered site's URL. */
 	public static function allowSiteRedirect( string $destinationUrl, int $destinationBlogId ): bool {
-		if ( ! self::urlMatchesSiteHost( $destinationUrl, get_site_url( $destinationBlogId ) ) ) {
+		return self::allowUrlHostRedirect( $destinationUrl, get_site_url( $destinationBlogId ) );
+	}
+
+	/** Authorize one generated cross-domain hop to an explicitly expected URL's host. */
+	public static function allowUrlHostRedirect( string $destinationUrl, string $expectedUrl ): bool {
+		if ( ! self::urlMatchesSiteHost( $destinationUrl, $expectedUrl ) ) {
 			return false;
 		}
 		self::$registeredRedirectHost = (string) wp_parse_url( $destinationUrl, PHP_URL_HOST );

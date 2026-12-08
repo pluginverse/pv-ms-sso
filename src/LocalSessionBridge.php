@@ -197,29 +197,33 @@ final class LocalSessionBridge {
 	}
 
 	public static function handleRequest(): void {
-		$action = self::query( 'pv_wpms_sso' );
+		$action = self::queryText( 'pv_wpms_sso' );
 		if ( ! in_array( $action, [ 'bridge_start', 'bridge_prove', 'bridge_complete' ], true ) ) {
 			return;
 		}
 		nocache_headers();
 		header( 'Referrer-Policy: no-referrer' );
 		if ( 'bridge_start' === $action ) {
-			$sourceBlogId = (int) self::query( 'source_blog_id' );
-			$result = self::begin( $sourceBlogId, (int) self::query( 'user_id' ), self::query( 'return_to' ) );
+			$sourceBlogId = (int) self::queryText( 'source_blog_id' );
+			$result = self::begin( $sourceBlogId, (int) self::queryText( 'user_id' ), self::queryUrl( 'return_to' ) );
 			if ( ! is_wp_error( $result ) ) {
 				self::stateCookie( $result['state'], $result['expires_at'] );
 				self::redirect( $result['redirect_to'], $sourceBlogId );
 			}
 		} elseif ( 'bridge_prove' === $action ) {
-			$hubBlogId = (int) self::query( 'hub_blog_id' );
-			$result = self::prove( $hubBlogId, self::query( 'state' ) );
+			$hubBlogId = (int) self::queryText( 'hub_blog_id' );
+			$state = self::queryText( 'state' );
+			$result = self::prove( $hubBlogId, $state );
 			if ( ! is_wp_error( $result ) ) {
-				self::redirect( self::loginUrl( $hubBlogId, [ 'pv_wpms_sso' => 'bridge_complete', 'state' => self::query( 'state' ), 'proof' => $result ] ), $hubBlogId );
+				self::redirect( self::loginUrl( $hubBlogId, [ 'pv_wpms_sso' => 'bridge_complete', 'state' => $state, 'proof' => $result ] ), $hubBlogId );
 			}
 		} else {
-			$cookie = $_COOKIE[ self::STATE_COOKIE ] ?? '';
-			$transaction = self::transaction( self::query( 'state' ) );
-			$result = self::complete( self::query( 'state' ), is_string( $cookie ) ? wp_unslash( $cookie ) : '', self::query( 'proof' ) );
+			$cookie = isset( $_COOKIE[ self::STATE_COOKIE ] ) && is_string( $_COOKIE[ self::STATE_COOKIE ] )
+				? sanitize_text_field( wp_unslash( $_COOKIE[ self::STATE_COOKIE ] ) )
+				: '';
+			$state = self::queryText( 'state' );
+			$transaction = self::transaction( $state );
+			$result = self::complete( $state, $cookie, self::queryText( 'proof' ) );
 			if ( ! is_wp_error( $result ) && null !== $transaction ) {
 				self::stateCookie( '', time() - 3600 );
 				wp_set_current_user( $result['user_id'] );
@@ -262,9 +266,24 @@ final class LocalSessionBridge {
 		return new WP_Error( 'bridge_failed', __( 'Single sign-on setup could not be completed. Your local sign-in is still active. Return to your original site, or sign in at the identity site to use SSO.', 'pv-ms-sso' ) );
 	}
 
-	private static function query( string $name ): string {
-		$value = $_GET[ $name ] ?? '';
-		return is_string( $value ) ? wp_unslash( $value ) : '';
+	private static function queryText( string $name ): string {
+		// Cross-domain local-session hand-off redirects cannot carry a WordPress nonce;
+		// completion requires matching HttpOnly cookie state, a signed source-cookie proof, and an atomic JTI claim.
+		if ( ! isset( $_GET[ $name ] ) || ! is_string( $_GET[ $name ] ) ) {
+			return '';
+		}
+
+		return sanitize_text_field( wp_unslash( $_GET[ $name ] ) );
+	}
+
+	private static function queryUrl( string $name ): string {
+		// Cross-domain local-session hand-off redirects cannot carry a WordPress nonce;
+		// return_to is validated against the trusted source site host through RedirectGuard.
+		if ( ! isset( $_GET[ $name ] ) || ! is_string( $_GET[ $name ] ) ) {
+			return '';
+		}
+
+		return esc_url_raw( wp_unslash( $_GET[ $name ] ) );
 	}
 
 	private static function stateCookie( string $value, int $expiresAt ): void {

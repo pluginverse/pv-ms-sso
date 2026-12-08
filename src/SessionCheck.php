@@ -9,22 +9,26 @@ use function apply_filters;
 use function base64_decode;
 use function base64_encode;
 use function bin2hex;
+use function esc_url_raw;
 use function get_current_blog_id;
 use function get_site_url;
 use function get_transient;
 use function hash;
 use function hash_equals;
 use function is_ssl;
+use function is_string;
 use function is_user_logged_in;
 use function json_decode;
 use function json_encode;
 use function random_bytes;
 use function rawurlencode;
+use function sanitize_key;
 use function set_transient;
 use function strtr;
 use function time;
 use function wp_login_url;
-use function wp_redirect;
+use function wp_safe_redirect;
+use function wp_unslash;
 
 /**
  * Decision 0012: before a client site's login page renders for an anonymous
@@ -54,15 +58,21 @@ final class SessionCheck {
 
 	/** login_init, after the flow handlers: they exit when the request is theirs. */
 	public static function handleRequest(): void {
-		$method = isset( $_SERVER['REQUEST_METHOD'] ) && is_string( $_SERVER['REQUEST_METHOD'] ) ? $_SERVER['REQUEST_METHOD'] : 'GET';
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) && is_string( $_SERVER['REQUEST_METHOD'] )
+			? sanitize_key( wp_unslash( $_SERVER['REQUEST_METHOD'] ) )
+			: 'get';
 
+		// Anonymous GET of wp-login.php cannot carry a WordPress nonce; parameters are checked
+		// against fixed allowlists and redirect_to is validated through RedirectGuard.
 		/** @var array<string, mixed> $query */
 		$query = $_GET;
 		if ( is_user_logged_in() || ! self::requestIsPlainLoginForm( $method, $query ) || ! self::enabledForThisSite() ) {
 			return;
 		}
 
-		$requestedRedirectTo = isset( $query['redirect_to'] ) && is_string( $query['redirect_to'] ) ? wp_unslash( $query['redirect_to'] ) : '';
+		$requestedRedirectTo = isset( $query['redirect_to'] ) && is_string( $query['redirect_to'] )
+			? esc_url_raw( wp_unslash( $query['redirect_to'] ) )
+			: '';
 		$redirectTo = strlen( $requestedRedirectTo ) <= self::MAX_REDIRECT_LENGTH
 			&& RedirectGuard::destinationAllowed( $requestedRedirectTo, get_site_url( get_current_blog_id() ), ClientFlow::extraAllowedHosts() )
 			? $requestedRedirectTo
@@ -82,8 +92,10 @@ final class SessionCheck {
 				'samesite' => 'Lax',
 			]
 		);
+		$authorizeUrl = ClientFlow::authorizeUrl( $state, true );
+		RedirectGuard::allowSiteRedirect( $authorizeUrl, ClientFlow::idpBlogIdForThisSite() );
 		nocache_headers();
-		wp_redirect( ClientFlow::authorizeUrl( $state, true ) );
+		wp_safe_redirect( $authorizeUrl );
 		exit;
 	}
 

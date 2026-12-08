@@ -125,7 +125,7 @@ npm run test:browser     # real HTTPS cookies, network routing, local test IdP
 npm run browser:stop
 ```
 
-Suite boundaries and provider limitations are documented in [Testing](docs/guides/testing.md). Versions are cut as described in [Releasing](docs/guides/releasing.md).
+Suite boundaries and provider limitations are documented in [Testing](docs/guides/testing.md). Versions are cut as described in [Releasing](docs/guides/releasing.md). Expected Plugin Check false positives (nonce-less cross-domain SSO/SAML callbacks and uncached custom replay-table queries) are documented for directory submissions in [WordPress.org review notes](docs/guides/wordpress-org-review.md).
 
 Design docs live in [`docs/`](docs/index.md): the living [spec](docs/specs/single-sign-on.md), [decision records](docs/decisions/), and the [security guide](docs/guides/security.md).
 

@@ -9,13 +9,16 @@ use function add_query_arg;
 use function apply_filters;
 use function array_filter;
 use function array_values;
+use function esc_url_raw;
 use function get_current_blog_id;
 use function get_site_url;
+use function is_string;
 use function restore_current_blog;
 use function sanitize_key;
+use function sanitize_text_field;
 use function switch_to_blog;
 use function wp_login_url;
-use function wp_redirect;
+use function wp_safe_redirect;
 use function wp_unslash;
 
 /**
@@ -39,7 +42,7 @@ final class SamlFlow {
 			return;
 		}
 
-		$action = sanitize_key( self::queryStringParam( 'action' ) );
+		$action = sanitize_key( self::queryTextParam( 'action' ) );
 
 		if ( SamlProvider::ACS_ACTION === $action ) {
 			if ( self::onIdentitySite() && self::samlConfigured() ) {
@@ -53,14 +56,14 @@ final class SamlFlow {
 			if ( self::onIdentitySite() && self::samlConfigured() ) {
 				SamlProvider::start(
 					self::clientBlogIdParam(),
-					self::queryStringParam( 'state' ),
+					self::queryTextParam( 'state' ),
 				);
 			}
 
 			return;
 		}
 
-		if ( self::START_PARAM_VALUE === self::queryStringParam( ClientFlow::QUERY_PARAM ) ) {
+		if ( self::START_PARAM_VALUE === self::queryTextParam( ClientFlow::QUERY_PARAM ) ) {
 			if ( Settings::isEnabled() && self::samlButtonAvailableForThisSite() ) {
 				self::startAtClientSite();
 			}
@@ -76,7 +79,7 @@ final class SamlFlow {
 	}
 
 	private static function clientBlogIdParam(): ?int {
-		$clientBlogId = absint( self::queryStringParam( 'client_blog_id' ) );
+		$clientBlogId = absint( self::queryTextParam( 'client_blog_id' ) );
 
 		return $clientBlogId > 0 ? $clientBlogId : null;
 	}
@@ -86,7 +89,7 @@ final class SamlFlow {
 	 * the client, mirrored in its cookie — then hop to the identity site.
 	 */
 	private static function startAtClientSite(): never {
-		$requestedRedirectTo = self::queryStringParam( 'redirect_to' );
+		$requestedRedirectTo = self::queryUrlParam( 'redirect_to' );
 		$allowedRedirectTo   = RedirectGuard::destinationAllowed( $requestedRedirectTo, self::currentSiteUrl(), self::extraAllowedHosts() )
 			? $requestedRedirectTo
 			: '';
@@ -106,7 +109,8 @@ final class SamlFlow {
 		);
 		restore_current_blog();
 
-		wp_redirect( $identityEntryUrl );
+		RedirectGuard::allowSiteRedirect( $identityEntryUrl, $idpBlogId );
+		wp_safe_redirect( $identityEntryUrl );
 		exit;
 	}
 
@@ -135,7 +139,7 @@ final class SamlFlow {
 		return add_query_arg(
 			[
 				ClientFlow::QUERY_PARAM => self::START_PARAM_VALUE,
-				'redirect_to'           => self::queryStringParam( 'redirect_to' ),
+				'redirect_to'           => self::queryUrlParam( 'redirect_to' ),
 			],
 			wp_login_url()
 		);
@@ -154,9 +158,23 @@ final class SamlFlow {
 		return array_values( array_filter( $extraHosts, 'is_string' ) );
 	}
 
-	private static function queryStringParam( string $paramName ): string {
-		$value = isset( $_GET[ $paramName ] ) ? wp_unslash( $_GET[ $paramName ] ) : '';
+	private static function queryTextParam( string $paramName ): string {
+		// Cross-site SAML redirects on wp-login.php cannot carry a WordPress nonce;
+		// client starts bind a 256-bit random state in an HttpOnly cookie and transient.
+		if ( ! isset( $_GET[ $paramName ] ) || ! is_string( $_GET[ $paramName ] ) ) {
+			return '';
+		}
 
-		return is_string( $value ) ? $value : '';
+		return sanitize_text_field( wp_unslash( $_GET[ $paramName ] ) );
+	}
+
+	private static function queryUrlParam( string $paramName ): string {
+		// Cross-site SAML redirects on wp-login.php cannot carry a WordPress nonce;
+		// destinations are validated through RedirectGuard before any redirect.
+		if ( ! isset( $_GET[ $paramName ] ) || ! is_string( $_GET[ $paramName ] ) ) {
+			return '';
+		}
+
+		return esc_url_raw( wp_unslash( $_GET[ $paramName ] ) );
 	}
 }

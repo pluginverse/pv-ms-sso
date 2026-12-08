@@ -151,6 +151,19 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		restore_current_blog();
 	}
 
+	public function testStartRedirectPermitsOnlyConfiguredIdpHost(): void {
+		$this->becomeIdpSite();
+
+		$redirectUrl = SamlProvider::startRedirectUrl( $this->clientBlogId, self::CLIENT_STATE );
+		self::assertSame( 'blocked', wp_validate_redirect( $redirectUrl, 'blocked' ) );
+		self::assertTrue( \PV\MsSso\RedirectGuard::allowUrlHostRedirect( $redirectUrl, self::IDP_SSO_URL ) );
+		self::assertSame( $redirectUrl, wp_validate_redirect( $redirectUrl, 'blocked' ) );
+		self::assertFalse( \PV\MsSso\RedirectGuard::allowUrlHostRedirect( 'https://attacker.test/sso', self::IDP_SSO_URL ) );
+		self::assertSame( 'blocked', wp_validate_redirect( 'https://attacker.test/sso', 'blocked' ) );
+
+		restore_current_blog();
+	}
+
 	/** @group SAML-001 */
 	public function testAcsRoundTripIssuesTicketToTheClientSite(): void {
 		$this->becomeIdpSite();

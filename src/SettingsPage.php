@@ -20,6 +20,7 @@ use function esc_url_raw;
 use function get_blog_details;
 use function get_current_network_id;
 use function get_site_url;
+use function is_string;
 use function is_super_admin;
 use function network_admin_url;
 use function printf;
@@ -27,6 +28,7 @@ use function rest_url;
 use function restore_current_blog;
 use function sanitize_key;
 use function sanitize_text_field;
+use function sanitize_textarea_field;
 use function switch_to_blog;
 use function wp_unslash;
 use WP_Site;
@@ -60,8 +62,11 @@ final class SettingsPage {
 
 		$networkId = get_current_network_id();
 
-		$notice = null;
-		if ( isset( $_POST['action'] ) ) {
+		$notice        = null;
+		$requestMethod = isset( $_SERVER['REQUEST_METHOD'] ) && is_string( $_SERVER['REQUEST_METHOD'] )
+			? sanitize_key( wp_unslash( $_SERVER['REQUEST_METHOD'] ) )
+			: '';
+		if ( 'post' === $requestMethod ) {
 			$notice = self::handlePost( $networkId );
 		}
 
@@ -208,10 +213,33 @@ final class SettingsPage {
 			wp_die( esc_html__( 'You do not have permission to manage network single sign-on settings.', 'pv-ms-sso' ) );
 		}
 
-		$postedAction = sanitize_key( self::postTextParam( 'action', '' ) );
+		$postedAction = isset( $_POST['action'] ) && is_string( $_POST['action'] )
+			? sanitize_key( wp_unslash( $_POST['action'] ) )
+			: '';
 
 		if ( 'save_saml_settings' === $postedAction ) {
-			return self::handleSamlPost( $networkId );
+			return self::handleSamlPost(
+				$networkId,
+				[
+					'enabled'        => isset( $_POST['saml_enabled'] ),
+					'idp_entity_id'  => isset( $_POST['saml_idp_entity_id'] ) && is_string( $_POST['saml_idp_entity_id'] )
+						? esc_url_raw( wp_unslash( $_POST['saml_idp_entity_id'] ) )
+						: '',
+					'idp_sso_url'    => isset( $_POST['saml_idp_sso_url'] ) && is_string( $_POST['saml_idp_sso_url'] )
+						? esc_url_raw( wp_unslash( $_POST['saml_idp_sso_url'] ) )
+						: '',
+					'idp_x509cert'   => isset( $_POST['saml_idp_x509cert'] ) && is_string( $_POST['saml_idp_x509cert'] )
+						? sanitize_textarea_field( wp_unslash( $_POST['saml_idp_x509cert'] ) )
+						: '',
+					'button_label'   => isset( $_POST['saml_button_label'] ) && is_string( $_POST['saml_button_label'] )
+						? sanitize_text_field( wp_unslash( $_POST['saml_button_label'] ) )
+						: '',
+					'auto_provision' => isset( $_POST['saml_auto_provision'] ),
+					'default_role'   => isset( $_POST['saml_default_role'] ) && is_string( $_POST['saml_default_role'] )
+						? sanitize_key( wp_unslash( $_POST['saml_default_role'] ) )
+						: SamlSettings::DEFAULT_ROLE,
+				]
+			);
 		}
 
 		if ( 'rotate_key' === $postedAction ) {
@@ -223,9 +251,11 @@ final class SettingsPage {
 			];
 		}
 
-		$idpSource = sanitize_key( self::postTextParam( 'idp_source', 'root' ) );
-		$idpBlogId = 'designated' === $idpSource
-			? absint( self::postTextParam( 'idp_blog_id', '0' ) )
+		$idpSource = isset( $_POST['idp_source'] ) && is_string( $_POST['idp_source'] )
+			? sanitize_key( wp_unslash( $_POST['idp_source'] ) )
+			: 'root';
+		$idpBlogId = 'designated' === $idpSource && isset( $_POST['idp_blog_id'] ) && is_string( $_POST['idp_blog_id'] )
+			? absint( wp_unslash( $_POST['idp_blog_id'] ) )
 			: 0;
 
 		if ( 'designated' === $idpSource && ( 0 === $idpBlogId || ! get_blog_details( $idpBlogId ) instanceof WP_Site ) ) {
@@ -235,19 +265,25 @@ final class SettingsPage {
 			];
 		}
 
-		$scope = sanitize_key( self::postTextParam( 'scope', '' ) );
+		$scope = isset( $_POST['scope'] ) && is_string( $_POST['scope'] )
+			? sanitize_key( wp_unslash( $_POST['scope'] ) )
+			: '';
 		if ( ! array_key_exists( $scope, ScopePolicy::scopeChoices() ) ) {
 			$scope = Settings::SCOPE_SUPER_ADMINS;
 		}
 
+		$buttonLabel = isset( $_POST['button_label'] ) && is_string( $_POST['button_label'] )
+			? sanitize_text_field( wp_unslash( $_POST['button_label'] ) )
+			: '';
+
 		Settings::save(
 			$networkId,
 			[
-				'enabled'       => isset( $_POST['enabled'] ),
-				'idp_blog_id'   => $idpBlogId,
-				'scope'         => $scope,
-				'button_label'  => sanitize_text_field( self::postTextParam( 'button_label', '' ) ),
-				'auto_sign_in'  => isset( $_POST['auto_sign_in'] ),
+				'enabled'      => isset( $_POST['enabled'] ),
+				'idp_blog_id'  => $idpBlogId,
+				'scope'        => $scope,
+				'button_label' => $buttonLabel,
+				'auto_sign_in' => isset( $_POST['auto_sign_in'] ),
 			]
 		);
 
@@ -255,12 +291,6 @@ final class SettingsPage {
 			'type'    => 'success',
 			'message' => __( 'Settings saved.', 'pv-ms-sso' ),
 		];
-	}
-
-	private static function postTextParam( string $paramName, string $default ): string {
-		$value = isset( $_POST[ $paramName ] ) ? wp_unslash( $_POST[ $paramName ] ) : $default;
-
-		return is_string( $value ) ? $value : $default;
 	}
 
 	/**
@@ -377,8 +407,11 @@ final class SettingsPage {
 		<?php
 	}
 
-	/** @return array{type: string, message: string} */
-	private static function handleSamlPost( int $currentNetworkId ): array {
+	/**
+	 * @param array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool, default_role: string} $postedSettings
+	 * @return array{type: string, message: string}
+	 */
+	private static function handleSamlPost( int $currentNetworkId, array $postedSettings ): array {
 		$idpBlogId    = Settings::resolveIdpBlogId( $currentNetworkId );
 		$idpSite      = get_blog_details( $idpBlogId );
 		$idpNetworkId = $idpSite instanceof WP_Site ? (int) $idpSite->site_id : $currentNetworkId;
@@ -390,18 +423,7 @@ final class SettingsPage {
 			];
 		}
 
-		SamlSettings::save(
-			$idpNetworkId,
-			[
-				'enabled'        => isset( $_POST['saml_enabled'] ),
-				'idp_entity_id'  => esc_url_raw( self::postTextParam( 'saml_idp_entity_id', '' ) ),
-				'idp_sso_url'    => esc_url_raw( self::postTextParam( 'saml_idp_sso_url', '' ) ),
-				'idp_x509cert'   => self::postTextParam( 'saml_idp_x509cert', '' ),
-				'button_label'   => sanitize_text_field( self::postTextParam( 'saml_button_label', '' ) ),
-				'auto_provision' => isset( $_POST['saml_auto_provision'] ),
-				'default_role'   => sanitize_key( self::postTextParam( 'saml_default_role', SamlSettings::DEFAULT_ROLE ) ),
-			]
-		);
+		SamlSettings::save( $idpNetworkId, $postedSettings );
 
 		return [
 			'type'    => 'success',

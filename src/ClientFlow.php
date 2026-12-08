@@ -9,6 +9,7 @@ use function apply_filters;
 use function array_filter;
 use function array_values;
 use function do_action;
+use function esc_url_raw;
 use function get_blog_details;
 use function get_current_blog_id;
 use function get_current_network_id;
@@ -16,15 +17,16 @@ use function get_site_url;
 use function get_userdata;
 use function hash_equals;
 use function is_ssl;
+use function is_string;
 use function is_super_admin;
 use function is_user_member_of_blog;
 use function is_wp_error;
 use function restore_current_blog;
 use function sanitize_key;
+use function sanitize_text_field;
 use function switch_to_blog;
 use function time;
 use function wp_login_url;
-use function wp_redirect;
 use function wp_safe_redirect;
 use function wp_set_auth_cookie;
 use function wp_set_current_user;
@@ -49,7 +51,7 @@ final class ClientFlow {
 	public const ERROR_NOT_ALLOWED     = 'not_allowed';
 
 	public static function handleRequest(): void {
-		$action = sanitize_key( self::queryStringParam( self::QUERY_PARAM ) );
+		$action = sanitize_key( self::queryTextParam( self::QUERY_PARAM ) );
 
 		if ( ! in_array( $action, [ self::ACTION_START, self::ACTION_CALLBACK ], true ) ) {
 			return;
@@ -80,7 +82,7 @@ final class ClientFlow {
 	}
 
 	private static function start(): never {
-		$requestedRedirectTo = self::queryStringParam( 'redirect_to' );
+		$requestedRedirectTo = self::queryUrlParam( 'redirect_to' );
 
 		$allowedRedirectTo = RedirectGuard::destinationAllowed( $requestedRedirectTo, self::currentSiteUrl(), self::extraAllowedHosts() )
 			? $requestedRedirectTo
@@ -88,7 +90,9 @@ final class ClientFlow {
 
 		$createdState = self::beginState( $allowedRedirectTo );
 
-		wp_redirect( self::authorizeUrl( $createdState['state'] ) );
+		$authorizeUrl = self::authorizeUrl( $createdState['state'] );
+		RedirectGuard::allowSiteRedirect( $authorizeUrl, self::idpBlogIdForThisSite() );
+		wp_safe_redirect( $authorizeUrl );
 		exit;
 	}
 
@@ -118,9 +122,9 @@ final class ClientFlow {
 	}
 
 	private static function callback(): never {
-		$errorCode      = sanitize_key( self::queryStringParam( 'error' ) );
-		$stateFromQuery = self::queryStringParam( 'state' );
-		$ticketToken    = self::queryStringParam( 'ticket' );
+		$errorCode      = sanitize_key( self::queryTextParam( 'error' ) );
+		$stateFromQuery = self::queryTextParam( 'state' );
+		$ticketToken    = self::queryTextParam( 'ticket' );
 
 		$pendingCheck = SessionCheck::pending( self::cookieStringParam( SessionCheck::COOKIE_NAME ), $stateFromQuery );
 		if ( null !== $pendingCheck ) {
@@ -285,10 +289,24 @@ final class ClientFlow {
 		return $currentSite instanceof WP_Site ? (string) $currentSite->path : '/';
 	}
 
-	private static function queryStringParam( string $paramName ): string {
-		$value = isset( $_GET[ $paramName ] ) ? wp_unslash( $_GET[ $paramName ] ) : '';
+	private static function queryTextParam( string $paramName ): string {
+		// Cross-domain SSO start and callback redirects cannot carry a WordPress nonce;
+		// callbacks require matching HttpOnly cookie state, transient state, and a signed single-use ticket.
+		if ( ! isset( $_GET[ $paramName ] ) || ! is_string( $_GET[ $paramName ] ) ) {
+			return '';
+		}
 
-		return is_string( $value ) ? $value : '';
+		return sanitize_text_field( wp_unslash( $_GET[ $paramName ] ) );
+	}
+
+	private static function queryUrlParam( string $paramName ): string {
+		// Cross-domain SSO start requests on wp-login.php cannot carry a WordPress nonce;
+		// destinations are validated through RedirectGuard before storing or redirecting.
+		if ( ! isset( $_GET[ $paramName ] ) || ! is_string( $_GET[ $paramName ] ) ) {
+			return '';
+		}
+
+		return esc_url_raw( wp_unslash( $_GET[ $paramName ] ) );
 	}
 
 	/**
@@ -305,8 +323,10 @@ final class ClientFlow {
 	}
 
 	private static function cookieStringParam( string $cookieName ): string {
-		$value = isset( $_COOKIE[ $cookieName ] ) ? wp_unslash( $_COOKIE[ $cookieName ] ) : '';
+		if ( ! isset( $_COOKIE[ $cookieName ] ) || ! is_string( $_COOKIE[ $cookieName ] ) ) {
+			return '';
+		}
 
-		return is_string( $value ) ? $value : '';
+		return sanitize_text_field( wp_unslash( $_COOKIE[ $cookieName ] ) );
 	}
 }

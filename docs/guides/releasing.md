@@ -64,13 +64,9 @@ The repository is public, so no credentials are needed. Consumers also need `com
 
 ## Plugin Check review notes
 
-The packaged archive was checked with Plugin Check 2.2.0 on WordPress 7.1.4 and PHP 8.2, excluding `vendor/`. It reports no errors. These warnings remain on purpose and should be explained during directory review:
+The packaged archive is checked with Plugin Check (`vendor/` excluded) on every release. It reports no errors. All redirects go through `RedirectGuard` and `wp_safe_redirect()`, all superglobal inputs are unslashed and sanitized, `SettingsPage::handlePost()` verifies `check_admin_referer()` before reading `$_POST`, and `uninstall.php` prepares all identifiers and values with `%i`/`%s`.
 
-- **Reading `$_GET`, `$_POST`, and `$_COOKIE` without a nonce**: single sign-on callbacks arrive by redirect from another site, where a WordPress nonce cannot exist. Each flow is bound instead by a random state value held in an HttpOnly cookie and by signed, single-use tickets; the settings screen verifies its nonce in `SettingsPage::handleSubmission` before reading input. Values are validated by exact comparison, pattern, or signature rather than text sanitizers, which would corrupt tokens and URLs.
-- **`wp_redirect()`**: used only for URLs the plugin builds itself (the identity site's authorize endpoint, the SAML provider's sign-on URL). User-supplied destinations go through `RedirectGuard` and `wp_safe_redirect()`.
-- **Direct database queries without caching**: the single-use ticket registry is the plugin's own table, where a cached read would defeat the atomic claim; uninstall deletes the plugin's own options and drops that table.
-
-Scanner annotations in `src/` are single-line and state their reason: exception text that is escaped where it is shown, login markup assembled from escaped parts, and `parse_url()` in `RedirectGuard`, which is unit-tested without WordPress. No check or file is disabled wholesale. Review the warnings again for each release.
+The remaining warnings are genuine false positives required by cross-domain SSO/SAML callbacks and the custom single-use replay table (`JtiTable` and `uninstall.php`). See [WordPress.org review notes](wordpress-org-review.md) for the complete file-by-file breakdown and copy-pasteable directory submission notes. Review the warnings again for each release.
 
 ## Built branches
 

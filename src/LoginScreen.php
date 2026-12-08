@@ -26,6 +26,7 @@ use function rawurlencode;
 use function rest_url;
 use function restore_current_blog;
 use function sanitize_key;
+use function sanitize_text_field;
 use function sprintf;
 use function str_ends_with;
 use function strpos;
@@ -78,8 +79,8 @@ final class LoginScreen {
 		}
 
 		$currentQuery = [
-			SessionCheck::RESULT_PARAM => self::queryStringParam( SessionCheck::RESULT_PARAM ),
-			'redirect_to'              => self::queryStringParam( 'redirect_to' ),
+			SessionCheck::RESULT_PARAM => self::queryTextParam( SessionCheck::RESULT_PARAM ),
+			'redirect_to'              => self::queryUrlParam( 'redirect_to' ),
 		];
 
 		$parameters = self::preservedLoginPostParameters(
@@ -188,7 +189,7 @@ final class LoginScreen {
 		// With the session check on (decision 0012) the network button exists
 		// only when the identity site just vouched for a session in scope.
 		$sessionCheckEnabled = SessionCheck::enabledForThisSite();
-		$sessionHint         = $sessionCheckEnabled ? SessionCheck::hint( self::queryStringParam( SessionCheck::RESULT_PARAM ) ) : null;
+		$sessionHint         = $sessionCheckEnabled ? SessionCheck::hint( self::queryTextParam( SessionCheck::RESULT_PARAM ) ) : null;
 		$networkSsoAvailable = ClientFlow::ssoAvailableForThisSite() && ( ! $sessionCheckEnabled || null !== $sessionHint );
 		$samlAvailable       = SamlFlow::samlButtonAvailableForThisSite();
 
@@ -303,7 +304,7 @@ final class LoginScreen {
 	 * @return string
 	 */
 	public static function filterLoginMessage( $message ): string {
-		$errorCode = sanitize_key( self::queryStringParam( self::ERROR_PARAM ) );
+		$errorCode = sanitize_key( self::queryTextParam( self::ERROR_PARAM ) );
 
 		if ( '' === $errorCode ) {
 			return $message;
@@ -318,7 +319,7 @@ final class LoginScreen {
 	}
 
 	private static function isDefaultLoginForm(): bool {
-		$action = sanitize_key( self::queryStringParam( 'action' ) );
+		$action = sanitize_key( self::queryTextParam( 'action' ) );
 
 		return in_array( $action, [ '', 'login', 'loggedout' ], true );
 	}
@@ -334,14 +335,28 @@ final class LoginScreen {
 	}
 
 	private static function currentRedirectTo(): string {
-		// Validated again at start; esc here for attribute context.
-		return esc_url_raw( self::queryStringParam( 'redirect_to' ) );
+		// Validated again at start; sanitized here for URL context.
+		return self::queryUrlParam( 'redirect_to' );
 	}
 
-	private static function queryStringParam( string $paramName ): string {
-		$value = isset( $_GET[ $paramName ] ) ? wp_unslash( $_GET[ $paramName ] ) : '';
+	private static function queryTextParam( string $paramName ): string {
+		// Anonymous GET renders of wp-login.php cannot carry a WordPress nonce;
+		// values are matched against fixed allowlists or validated hint token patterns.
+		if ( ! isset( $_GET[ $paramName ] ) || ! is_string( $_GET[ $paramName ] ) ) {
+			return '';
+		}
 
-		return is_string( $value ) ? $value : '';
+		return sanitize_text_field( wp_unslash( $_GET[ $paramName ] ) );
+	}
+
+	private static function queryUrlParam( string $paramName ): string {
+		// Anonymous GET renders of wp-login.php cannot carry a WordPress nonce;
+		// redirect_to is validated through RedirectGuard and escaped on output.
+		if ( ! isset( $_GET[ $paramName ] ) || ! is_string( $_GET[ $paramName ] ) ) {
+			return '';
+		}
+
+		return esc_url_raw( wp_unslash( $_GET[ $paramName ] ) );
 	}
 
 	private static function sessionProbeUrl(): string {

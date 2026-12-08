@@ -63,8 +63,8 @@ final class JtiTable {
 		$now         = $now ?? time();
 		$purgeBefore = $now - self::PURGE_GRACE_SECONDS;
 
-		// Opportunistic purge; the registry is the plugin's own table, read and
-		// written only here, so there is nothing to cache.
+		// Direct uncached queries against the plugin's custom replay table: caching reads or writes
+		// would defeat the atomic INSERT IGNORE single-use claim that prevents ticket replay.
 		$wpdb->query( (string) $wpdb->prepare( 'DELETE FROM %i WHERE expires_at < %d', self::tableName(), $purgeBefore ) );
 
 		return 1 === (int) $wpdb->query(
@@ -83,6 +83,7 @@ final class JtiTable {
 
 		self::ensureTableExists();
 
+		// Direct uncached delete against the plugin's custom replay table.
 		return (int) $wpdb->query( (string) $wpdb->prepare( 'DELETE FROM %i WHERE expires_at < %d', self::tableName(), $olderThanTimestamp ) );
 	}
 
@@ -93,6 +94,7 @@ final class JtiTable {
 
 		global $wpdb;
 
+		// Direct uncached schema check (memoized per request in $tableVerified) for the custom replay table.
 		$knownTables = (array) $wpdb->get_col( (string) $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( self::tableName() ) ) );
 		$exists      = in_array( self::tableName(), $knownTables, true );
 
