@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-07
+
 ### Changed
 
 - Use PV Multisite Single-Sign-On as the WordPress plugin and directory display name.

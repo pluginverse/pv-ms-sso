@@ -3,7 +3,7 @@ Tags: multisite, sso, single sign-on, saml, login
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 0.3.0
+Stable tag: 0.3.1
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -73,6 +73,21 @@ Yes. In the plugin that styles your login page or in a must-use plugin, add `add
 3. External single sign-on (SAML) settings.
 
 == Changelog ==
+
+= 0.3.1 =
+Changed:
+
+* Use PV Multisite Single-Sign-On as the WordPress plugin and directory display name.
+
+Fixed:
+
+* Clean up the root site's `wp_options` signing key and transients during uninstall (previously skipped by the table-name `LIKE` pattern), flush signing keys via `delete_blog_option()`, and use `%i`/`%s` prepared SQL statements in `uninstall.php`.
+* Route all remaining SSO and SAML redirects through `RedirectGuard` and `wp_safe_redirect()`.
+* Unslash and sanitize all superglobal inputs across `SettingsPage`, `SamlProvider`, `SessionCheck`, `SamlFlow`, `ClientFlow`, `LocalSessionBridge`, and `LoginScreen` (including the SAML certificate textarea and `REQUEST_METHOD`).
+
+Documentation:
+
+* Add [WordPress.org review notes](docs/guides/wordpress-org-review.md) documenting genuine Plugin Check false positives for directory submissions.
 
 = 0.3.0 =
 Changed:
