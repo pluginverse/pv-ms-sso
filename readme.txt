@@ -3,7 +3,7 @@ Tags: multisite, sso, single sign-on, saml, login
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 0.1.1
+Stable tag: 0.2.0
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -73,6 +73,15 @@ Yes. In the plugin that styles your login page or in a must-use plugin, add `add
 3. External single sign-on (SAML) settings.
 
 == Changelog ==
+
+= 0.2.0 =
+Added:
+
+* Add the `pv_wpms_sso/dark_mode` filter for readable SSO buttons and divider on dark login backgrounds.
+
+Documentation:
+
+* Document multisite setup, per-site login styling, button labels, and session-check customization. Clarify that a configured signing key must use a stable secret.
 
 = 0.1.1 =
 Fixed:
