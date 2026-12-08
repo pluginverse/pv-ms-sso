@@ -1,4 +1,4 @@
-=== Pluginverse Multisite Single-Sign-On ===
+=== PV Multisite Single-Sign-On ===
 Tags: multisite, sso, single sign-on, saml, login
 Requires at least: 6.5
 Tested up to: 7.1
@@ -30,7 +30,7 @@ This plugin requires WordPress Multisite and is network-activated. The SAML feat
 == Installation ==
 
 1. Upload the plugin ZIP under Network Admin > Plugins > Add New > Upload Plugin, or install it in `wp-content/plugins/`.
-2. Network Activate Pluginverse Multisite Single-Sign-On.
+2. Network Activate PV Multisite Single-Sign-On.
 3. Open Network Admin > Settings > SSO to choose the identity site and who may use single sign-on.
 4. Test with an eligible account by signing in on the identity site, then opening another site's login page over HTTPS.
 

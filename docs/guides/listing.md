@@ -11,6 +11,8 @@ Vector sources are `assets/listing/icon.svg` and `assets/listing/banner.svg`. `a
 
 ## Brand
 
+Use **PV Multisite Single-Sign-On** in the plugin header and the `readme.txt` listing title. Use **Pluginverse Multisite Single-Sign-On** in descriptive copy and branding.
+
 The organization name is **Pluginverse**, one word. [pluginverse/branding](https://github.com/pluginverse/branding) is the source for the plug/orbit symbol; the copies here match the ones in PV Redirects. Keep the supplied geometry and proportions, use the violet `#4326F2` symbol on light surfaces and the white/lilac variant on Deep Space `#151127`, and do not retype or recolor parts of the mark.
 
 ## Regenerate

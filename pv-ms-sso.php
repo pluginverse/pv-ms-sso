@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin Name: Pluginverse Multisite Single-Sign-On
+ * Plugin Name: PV Multisite Single-Sign-On
  * Description: Pluginverse Multisite Single-Sign-On — one identity site, one login, signed single-use tickets into every site of a domain-mapped multisite or same-database multi-network install.
  * Version: 0.3.0
  * Requires at least: 6.5

@@ -1,7 +1,7 @@
 ---
 title: "Plan: Update the WordPress display name"
 description: Shorten the WordPress display name while retaining the full product name in copy.
-status: approved
+status: done
 date: 2026-12-07
 size: trivial
 specs: []
