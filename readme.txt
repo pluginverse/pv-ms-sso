@@ -3,7 +3,7 @@ Tags: multisite, sso, single sign-on, saml, login
 Requires at least: 6.5
 Tested up to: 7.1
 Requires PHP: 8.2
-Stable tag: 0.2.1
+Stable tag: 0.3.0
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -73,6 +73,11 @@ Yes. In the plugin that styles your login page or in a must-use plugin, add `add
 3. External single sign-on (SAML) settings.
 
 == Changelog ==
+
+= 0.3.0 =
+Changed:
+
+* Rename the plugin to Pluginverse Multisite Single-Sign-On (`pv-ms-sso`). Update the Composer package, command, and WordPress hook names. Preserve stored settings, signing keys, and existing SAML provider URLs.
 
 = 0.2.1 =
 Fixed:

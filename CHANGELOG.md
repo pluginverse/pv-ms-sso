@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
 ### Changed
 
 - Rename the plugin to Pluginverse Multisite Single-Sign-On (`pv-ms-sso`). Update the Composer package, command, and WordPress hook names. Preserve stored settings, signing keys, and existing SAML provider URLs.
