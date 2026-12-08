@@ -5,9 +5,11 @@ declare( strict_types=1 );
 namespace PV\WpmsSso\Tests\Integration;
 
 use PV\WpmsSso\KeyStore;
+use PV\WpmsSso\LoginScreen;
 use PV\WpmsSso\SamlMetadata;
 use PV\WpmsSso\SamlProvider;
 use PV\WpmsSso\SamlSettings;
+use PV\WpmsSso\SessionCheck;
 use PV\WpmsSso\Settings;
 use PV\WpmsSso\TicketSigner;
 use PV\WpmsSso\UserMapping;
@@ -94,6 +96,26 @@ final class SamlFlowTest extends WP_UnitTestCase {
 
 	private function becomeIdpSite(): void {
 		switch_to_blog( get_main_site_id( get_current_network_id() ) );
+	}
+
+	public function testLoginScreenRendersBothSsoButtonsInDarkMode(): void {
+		$darkMode = fn ( bool $enabled, int $blogId ): bool => $this->clientBlogId === $blogId;
+		add_filter( 'pv_wpms_sso/dark_mode', $darkMode, 10, 2 );
+		add_filter( SessionCheck::ENABLED_FILTER, '__return_false' );
+		switch_to_blog( $this->clientBlogId );
+		ob_start();
+		try {
+			LoginScreen::render();
+		} finally {
+			$html = (string) ob_get_clean();
+			restore_current_blog();
+			remove_filter( SessionCheck::ENABLED_FILTER, '__return_false' );
+			remove_filter( 'pv_wpms_sso/dark_mode', $darkMode );
+		}
+
+		self::assertStringContainsString( 'id="pv-wpms-sso" class="pv-wpms-sso pv-wpms-sso-dark"', $html );
+		self::assertStringContainsString( 'id="pv-wpms-sso-button"', $html );
+		self::assertStringContainsString( 'id="pv-wpms-sso-saml-button"', $html );
 	}
 
 	public function testMetadataIsServedOnTheIdentitySite(): void {

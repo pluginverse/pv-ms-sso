@@ -83,10 +83,17 @@ Users signing in through SAML pass the same destination-network scope as everyon
 ### Filters
 
 - `pv_wpms_sso/button_label` — the SSO button label (default: "Sign in with {network name}").
+- `pv_wpms_sso/dark_mode` (bool, $blog_id) — return `true` to use dark-background styling for the network and SAML buttons and their divider. Defaults to `false` (light styling). `$blog_id` is the current login site's ID.
 - `pv_wpms_sso/user_may_sso` (bool, $user_id, $client_blog_id) — override the scope policy; applies at mint and redemption.
 - `pv_wpms_sso/check_session_on_login_page` (bool, $blog_id) — return false to stop login pages asking the identity site; the classic always-visible button returns.
 - `pv_wpms_sso/hand_off_local_login` (bool, $user, $source_blog_id) — whether a completed local login is handed off to the identity site. Default: super admins of any network using that identity site, and multi-site members unless the scope is super admins only. Return true for staff your platform grants network reach some other way.
 - `pv_wpms_sso/allowed_redirect_hosts` — extra allowed redirect hosts (list of `host` / `host:port`), empty by default.
+
+To enable dark styling across your install, add this to a must-use plugin or the code that styles your login page.
+
+```php
+add_filter( 'pv_wpms_sso/dark_mode', '__return_true' );
+```
 
 ### Actions
 

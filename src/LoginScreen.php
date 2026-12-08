@@ -259,8 +259,16 @@ final class LoginScreen {
 			esc_html( self::samlButtonLabel() )
 		) : '';
 
+		/**
+		 * Filter whether the SSO buttons and divider use the dark palette.
+		 *
+		 * @param bool $darkMode Whether to use the dark palette. Default false.
+		 * @param int  $blogId   Current site ID.
+		 */
+		$darkMode = apply_filters( 'pv_wpms_sso/dark_mode', false, get_current_blog_id() );
+
 		printf(
-			'<div id="pv-wpms-sso" class="pv-wpms-sso">
+			'<div id="pv-wpms-sso" class="%6$s">
 				<div class="pv-wpms-sso-separator" role="separator"><span>%1$s</span></div>
 				<div class="pv-wpms-sso-buttons">%2$s%3$s</div>
 			</div>
@@ -270,7 +278,8 @@ final class LoginScreen {
 			$networkButtonHtml, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built above from escaped parts.
 			$samlButtonHtml, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built above from escaped parts.
 			self::buttonCss(), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Static stylesheet without request data.
-			self::probeScript() // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Static script without request data.
+			self::probeScript(), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Static script without request data.
+			esc_attr( true === $darkMode ? 'pv-wpms-sso pv-wpms-sso-dark' : 'pv-wpms-sso' )
 		);
 	}
 
@@ -390,7 +399,38 @@ final class LoginScreen {
 .pv-wpms-sso-separator span{position:relative;background:#f0f0f1;padding:0 8px;color:#787c82;font-size:12px}
 .pv-wpms-sso-buttons{display:grid;gap:8px}
 .pv-wpms-sso-button{display:flex!important;align-items:center;justify-content:center;gap:8px;width:100%;height:36px;line-height:2;padding:0 16px}
-.pv-wpms-sso-avatar{width:20px;height:20px;border-radius:50%;flex:none}';
+.pv-wpms-sso-avatar{width:20px;height:20px;border-radius:50%;flex:none}
+
+.pv-wpms-sso-dark .pv-wpms-sso-separator {
+	display: flex;
+	align-items: center;
+}
+.pv-wpms-sso-dark .pv-wpms-sso-separator::before,
+.pv-wpms-sso-dark .pv-wpms-sso-separator::after {
+	content: "";
+	position: static;
+	width: auto;
+	flex: 1;
+	border-top: 1px solid #9dadbb;
+}
+.pv-wpms-sso-dark .pv-wpms-sso-separator span {
+	background: transparent;
+	color: #e2e8f0;
+}
+#pv-wpms-sso.pv-wpms-sso-dark .pv-wpms-sso-button {
+	background: #1d2c38;
+	border-color: #9dadbb;
+	color: #f0f6fc;
+}
+#pv-wpms-sso.pv-wpms-sso-dark .pv-wpms-sso-button:hover,
+#pv-wpms-sso.pv-wpms-sso-dark .pv-wpms-sso-button:active {
+	background: #2d4355;
+}
+#pv-wpms-sso.pv-wpms-sso-dark .pv-wpms-sso-button:focus-visible {
+	outline: 2px solid #9ecbff;
+	outline-offset: 2px;
+	box-shadow: none;
+}';
 	}
 
 	private static function probeScript(): string {

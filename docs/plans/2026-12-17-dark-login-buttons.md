@@ -1,7 +1,7 @@
 ---
 title: "Plan: Dark login buttons"
 description: "Let site code select dark styling for the SSO buttons and divider on wp-login.php."
-status: in-progress
+status: done
 date: 2026-12-17
 size: trivial
 specs: ["single-sign-on", "saml-sso"]
@@ -41,6 +41,6 @@ Apply the filter once in `LoginScreen::render()` after determining that at least
 
 ## Tasks
 
-- [ ] Add integration coverage for the default wrapper in `tests/Integration/SessionCheckFlowTest.php` and opt-in styling with the current site ID and both buttons in `tests/Integration/SamlFlowTest.php`. Run `composer test -- --filter 'testLoginScreenOffersOneClickForAVouchedSession|testLoginScreenRendersBothSsoButtonsInDarkMode'` before and after the change.
-- [ ] Add the filter and scoped stylesheet rules in `src/LoginScreen.php`. Set the dark button surface, text, border, hover and focus colors, and let the page background show between the two separator lines.
-- [ ] Apply the spec delta and update the README and changelog. Run `composer phpstan`, `composer test`, and a Chromium contrast and interaction check before committing.
+- [x] Add integration coverage for the default wrapper in `tests/Integration/SessionCheckFlowTest.php` and opt-in styling with the current site ID and both buttons in `tests/Integration/SamlFlowTest.php`. Run `composer test -- --filter 'testLoginScreenOffersOneClickForAVouchedSession|testLoginScreenRendersBothSsoButtonsInDarkMode'` before and after the change.
+- [x] Add the filter and scoped stylesheet rules in `src/LoginScreen.php`. Set the dark button surface, text, border, hover and focus colors, and let the page background show between the two separator lines.
+- [x] Apply the spec delta and update the README and changelog. Run `composer phpstan`, `composer test`, and a Chromium contrast and interaction check before committing.

@@ -131,6 +131,7 @@ final class SessionCheckFlowTest extends JourneyFixture {
 			avatarUrl: 'https://avatars.example.test/alex.png', state: 'check-state', ticketId: 'jti', issuedAt: time(), expiresAt: time() + 60,
 		) );
 		$html = $this->renderedLoginScreen( $token );
+		self::assertStringContainsString( 'id="pv-wpms-sso" class="pv-wpms-sso"', $html );
 		self::assertStringContainsString( 'id="pv-wpms-sso-button"', $html );
 		self::assertStringContainsString( 'Continue as Alex &lt;b&gt;Rivera&lt;/b&gt;', $html );
 		self::assertStringContainsString( 'src="https://avatars.example.test/alex.png"', $html );
