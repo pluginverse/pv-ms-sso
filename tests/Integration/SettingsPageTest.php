@@ -4,15 +4,20 @@ declare( strict_types=1 );
 
 namespace PV\MsSso\Tests\Integration;
 
+use PV\MsSso\KeyStore;
 use PV\MsSso\SamlSettings;
 use PV\MsSso\Settings;
 use PV\MsSso\SettingsPage;
 use WP_UnitTestCase;
 
+use function add_filter;
 use function add_role;
+use function delete_blog_option;
+use function get_blog_option;
 use function get_current_network_id;
 use function ob_get_clean;
 use function ob_start;
+use function remove_filter;
 use function restore_current_blog;
 use function switch_to_blog;
 use function wp_create_nonce;
@@ -40,6 +45,7 @@ final class SettingsPageTest extends WP_UnitTestCase {
 	public static function setUpBeforeClass(): void {
 		parent::setUpBeforeClass();
 
+		require_once ABSPATH . 'wp-admin/includes/plugin.php';
 		require_once ABSPATH . 'wp-admin/includes/template.php';
 	}
 
@@ -154,6 +160,214 @@ final class SettingsPageTest extends WP_UnitTestCase {
 
 		self::assertStringNotContainsString( 'is no longer registered on the identity site', $html );
 		self::assertStringContainsString( self::ROLE_PLACEHOLDER, $html );
+	}
+
+	public function testMenuRegistrationIsSkippedWhenSettingsAreFilteredForCurrentNetwork(): void {
+		global $submenu, $_registered_pages;
+
+		$originalSubmenu         = $submenu;
+		$originalRegisteredPages = $_registered_pages;
+		$networkId               = get_current_network_id();
+
+		try {
+			// Without filter: menu item is registered.
+			$submenu            = [];
+			$_registered_pages  = [];
+			SettingsPage::register();
+			self::assertTrue( $this->submenuContainsSlug( $submenu, SettingsPage::MENU_SLUG ) );
+
+			// With filter returning an array for this network: menu item is omitted.
+			$filterForCurrent = static fn ( $settings, int $id ) => $id === $networkId ? [ 'enabled' => true ] : null;
+			add_filter( Settings::SETTINGS_FILTER, $filterForCurrent, 10, 2 );
+			try {
+				$submenu           = [];
+				$_registered_pages = [];
+				SettingsPage::register();
+				self::assertFalse( $this->submenuContainsSlug( $submenu, SettingsPage::MENU_SLUG ) );
+			} finally {
+				remove_filter( Settings::SETTINGS_FILTER, $filterForCurrent, 10 );
+			}
+
+			// With filter returning null for this network (e.g. another network is filtered): menu item is registered.
+			$filterForOther = static fn ( $settings, int $id ) => $id === ( $networkId + 1 ) ? [ 'enabled' => true ] : null;
+			add_filter( Settings::SETTINGS_FILTER, $filterForOther, 10, 2 );
+			try {
+				$submenu           = [];
+				$_registered_pages = [];
+				SettingsPage::register();
+				self::assertTrue( $this->submenuContainsSlug( $submenu, SettingsPage::MENU_SLUG ) );
+			} finally {
+				remove_filter( Settings::SETTINGS_FILTER, $filterForOther, 10 );
+			}
+
+			// With filter returning an invalid non-null value: menu item stays registered so admins see the error notice.
+			$invalidFilter = static fn () => false;
+			add_filter( Settings::SETTINGS_FILTER, $invalidFilter );
+			$this->setExpectedIncorrectUsage( Settings::SETTINGS_FILTER );
+			try {
+				$submenu           = [];
+				$_registered_pages = [];
+				SettingsPage::register();
+				self::assertTrue( $this->submenuContainsSlug( $submenu, SettingsPage::MENU_SLUG ) );
+
+				$invalidHtml = $this->renderSettingsPage();
+				self::assertStringContainsString( 'notice-error', $invalidHtml );
+				self::assertStringContainsString( 'Network single sign-on is disabled because the pv_ms_sso/settings filter returned an invalid value.', $invalidHtml );
+				self::assertStringNotContainsString( '<form', $invalidHtml );
+			} finally {
+				remove_filter( Settings::SETTINGS_FILTER, $invalidFilter );
+			}
+		} finally {
+			$submenu           = $originalSubmenu;
+			$_registered_pages = $originalRegisteredPages;
+		}
+	}
+
+	public function testDirectRenderWhenSettingsAreFilteredShowsNoFormsAndRefusesPosts(): void {
+		$networkId      = get_current_network_id();
+		$settingsFilter = static fn () => [ 'enabled' => true, 'scope' => Settings::SCOPE_SITE_MEMBERS ];
+
+		add_filter( Settings::SETTINGS_FILTER, $settingsFilter );
+		try {
+			$getHtml = $this->renderSettingsPage();
+			self::assertStringContainsString( 'Network single sign-on settings are configured in code.', $getHtml );
+			self::assertStringNotContainsString( '<form', $getHtml );
+
+			$_SERVER['REQUEST_METHOD'] = 'POST';
+			$_POST                     = [
+				'action'       => 'save_settings',
+				'button_label' => 'Should Not Save',
+			];
+			$_REQUEST                  = [ '_wpnonce' => wp_create_nonce( self::NONCE_ACTION ) ];
+
+			$postHtml = $this->renderSettingsPage();
+			self::assertStringContainsString( 'notice-error', $postHtml );
+			self::assertStringContainsString( 'Network single sign-on settings are configured in code and cannot be saved here.', $postHtml );
+			self::assertStringNotContainsString( '<form', $postHtml );
+		} finally {
+			remove_filter( Settings::SETTINGS_FILTER, $settingsFilter );
+		}
+
+		self::assertSame( '', Settings::forNetwork( $networkId )['button_label'] );
+	}
+
+	public function testSamlSectionHidesFormKeepsUrlsAndRefusesPostWhenOnlySamlIsFiltered(): void {
+		$samlFilter = static fn () => [
+			'enabled'        => true,
+			'idp_entity_id'  => 'https://vault.example.org/metadata',
+			'idp_sso_url'    => 'https://vault.example.org/sso',
+			'idp_x509cert'   => 'VAULTCERT==',
+			'auto_provision' => true,
+			'default_role'   => self::UNREGISTERED,
+		];
+
+		add_filter( SamlSettings::SETTINGS_FILTER, $samlFilter );
+		try {
+			$html = $this->renderSettingsPage();
+
+			// Network SSO form stays editable.
+			self::assertStringContainsString( 'value="save_settings"', $html );
+			// SAML URLs and unregistered-role warning stay visible, but the SAML form is replaced.
+			self::assertStringContainsString( 'SAML metadata (entity ID)', $html );
+			self::assertStringContainsString( 'ACS (response) URL', $html );
+			self::assertStringContainsString( 'notice-warning', $html );
+			self::assertStringContainsString( self::UNREGISTERED, $html );
+			self::assertStringContainsString( 'External single sign-on (SAML) settings are configured in code.', $html );
+			self::assertStringNotContainsString( 'value="save_saml_settings"', $html );
+
+			$postHtml = $this->postSamlForm( 'subscriber' );
+			self::assertStringContainsString( 'notice-error', $postHtml );
+			self::assertStringContainsString( 'External single sign-on (SAML) settings are configured in code and cannot be saved here.', $postHtml );
+		} finally {
+			remove_filter( SamlSettings::SETTINGS_FILTER, $samlFilter );
+		}
+
+		self::assertSame( self::STORED_ENTITY, SamlSettings::forNetwork( get_current_network_id() )['idp_entity_id'] );
+	}
+
+	public function testSigningKeySectionHidesRotationCallsFilterOnceAndRefusesPostWhenKeyIsFiltered(): void {
+		$filteredKey  = str_repeat( '5e', 32 );
+		$invokeCount  = 0;
+		$keyFilter    = static function () use ( $filteredKey, &$invokeCount ): string {
+			$invokeCount++;
+
+			return $filteredKey;
+		};
+
+		delete_blog_option( $this->identityBlogId, KeyStore::OPTION_NAME );
+
+		add_filter( KeyStore::SIGNING_KEY_FILTER, $keyFilter );
+		try {
+			$html = $this->renderSettingsPage();
+
+			self::assertSame( 1, $invokeCount );
+			self::assertStringContainsString( KeyStore::fingerprint( $filteredKey ), $html );
+			self::assertStringContainsString( 'The signing key is configured via a filter. Rotate it there.', $html );
+			self::assertStringNotContainsString( 'value="rotate_key"', $html );
+
+			$_SERVER['REQUEST_METHOD'] = 'POST';
+			$_POST                     = [ 'action' => 'rotate_key' ];
+			$_REQUEST                  = [ '_wpnonce' => wp_create_nonce( self::NONCE_ACTION ) ];
+
+			$postHtml = $this->renderSettingsPage();
+			self::assertStringContainsString( 'notice-error', $postHtml );
+			self::assertStringContainsString( 'The signing key is configured via a filter. Rotate it there.', $postHtml );
+		} finally {
+			remove_filter( KeyStore::SIGNING_KEY_FILTER, $keyFilter );
+		}
+
+		self::assertSame( '', get_blog_option( $this->identityBlogId, KeyStore::OPTION_NAME, '' ) );
+	}
+
+	public function testInvalidSamlAndSigningKeyFiltersShowErrorNoticesAndRefusePosts(): void {
+		delete_blog_option( $this->identityBlogId, KeyStore::OPTION_NAME );
+
+		$invalidSamlFilter = static fn () => false;
+		$invalidKeyFilter  = static fn () => '';
+
+		add_filter( SamlSettings::SETTINGS_FILTER, $invalidSamlFilter );
+		add_filter( KeyStore::SIGNING_KEY_FILTER, $invalidKeyFilter );
+		$this->setExpectedIncorrectUsage( SamlSettings::SETTINGS_FILTER );
+		$this->setExpectedIncorrectUsage( KeyStore::SIGNING_KEY_FILTER );
+		try {
+			$html = $this->renderSettingsPage();
+
+			self::assertStringContainsString( 'The signing key filter returned an invalid value.', $html );
+			self::assertStringNotContainsString( 'Current key fingerprint:', $html );
+			self::assertStringNotContainsString( 'value="rotate_key"', $html );
+			self::assertStringContainsString( 'External single sign-on (SAML) is disabled because the pv_ms_sso/saml_settings filter returned an invalid value.', $html );
+			self::assertStringNotContainsString( 'value="save_saml_settings"', $html );
+
+			$_SERVER['REQUEST_METHOD'] = 'POST';
+			$_POST                     = [ 'action' => 'rotate_key' ];
+			$_REQUEST                  = [ '_wpnonce' => wp_create_nonce( self::NONCE_ACTION ) ];
+			$rotatePostHtml            = $this->renderSettingsPage();
+			self::assertStringContainsString( 'Fix the pv_ms_sso/signing_key filter instead of rotating here.', $rotatePostHtml );
+
+			$samlPostHtml = $this->postSamlForm( 'subscriber' );
+			self::assertStringContainsString( 'External single sign-on (SAML) settings are configured in code and cannot be saved here.', $samlPostHtml );
+		} finally {
+			remove_filter( SamlSettings::SETTINGS_FILTER, $invalidSamlFilter );
+			remove_filter( KeyStore::SIGNING_KEY_FILTER, $invalidKeyFilter );
+		}
+
+		self::assertSame( '', get_blog_option( $this->identityBlogId, KeyStore::OPTION_NAME, '' ) );
+		self::assertSame( self::STORED_ENTITY, SamlSettings::forNetwork( get_current_network_id() )['idp_entity_id'] );
+	}
+
+	/** @param mixed $submenu */
+	private function submenuContainsSlug( $submenu, string $slug ): bool {
+		if ( ! is_array( $submenu ) || ! isset( $submenu['settings.php'] ) || ! is_array( $submenu['settings.php'] ) ) {
+			return false;
+		}
+
+		foreach ( $submenu['settings.php'] as $item ) {
+			if ( is_array( $item ) && isset( $item[2] ) && $slug === $item[2] ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	private function postSamlForm( string $role ): string {

@@ -6,7 +6,7 @@ description: Trust model, key handling, and the specific attacks this plugin mus
 ## Trust model
 
 - All sites share one database (single multisite network or wp-multi-network multi-network install). The HMAC key and replay registry are readable by every trusted party by construction.
-- The destination network's settings authorize a flow (decision 0004). The IdP mints a ticket only for blogs whose network designates it; the destination redeems only tickets from its configured IdP.
+- The destination network's settings authorize a flow (decision 0004). The IdP mints a ticket only for blogs whose network designates it; the destination redeems only tickets from its configured IdP. Code attaching `pv_ms_sso/*` filters (plugins and must-use plugins) is trusted configuration.
 - Two-factor is enforced at the original login, either on the identity site or a participating source site. Local-session proof requires the source's actual authenticated cookie after login completes; no identity is accepted from an early authentication hook or an unverified user ID. The source's authentication plugins must withhold a usable login cookie until their challenges finish.
 - Only super admins and multi-site members are handed off after a local login ([decision 0011](../decisions/0011-hand-off-only-accounts-that-can-reach-another-site.md)); site-local logins do not depend on the hub. Eligibility only decides who starts the flow — it authorizes nothing.
 - A completed local login may establish hub identity through the [browser-bound hand-off](../decisions/0009-bridge-completed-local-sessions.md). The hub starts the transaction; the source proves its current browser session; the hub checks state, cookie, expected user, source trust/availability, issuer/audience, proof expiry, and atomic transaction single-use before setting cookies. Different existing hub identities are refused. Local authentication remains usable after a hand-off failure.
@@ -16,8 +16,8 @@ description: Trust model, key handling, and the specific attacks this plugin mus
 ## Keys
 
 - One HMAC-SHA256 key per IdP site: autoload-off blog option `pv_wpms_sso_key`, 64 hex chars from `random_bytes(32)`, generated lazily on first use.
-- `PV_MS_SSO_KEY` in wp-config overrides the stored key (for platforms that forbid DB-stored secrets).
-- Rotation (settings page or WP-CLI) invalidates all outstanding tickets at once; outstanding lifetime is at most 60 seconds.
+- `pv_ms_sso/signing_key` (`?string, int $idpBlogId`) and `PV_MS_SSO_KEY` in `wp-config.php` override the stored key without reading the database (for platforms that fetch secrets from a vault function or forbid DB-stored secrets). The filter takes precedence over the constant. Non-null invalid filter returns (including `''` or `false` on a vault miss, wrong length, uppercase hex, or trailing newlines) emit `_doing_it_wrong()` and **fail closed** with an unpersisted ephemeral random key and zero database reads or writes; invalid constants emit `_doing_it_wrong()` and fall back. Delete any legacy `pv_wpms_sso_key` option from `wp_options` after migrating an identity site to a filter or constant.
+- Rotation (settings page or WP-CLI) invalidates all outstanding tickets at once; outstanding lifetime is at most 60 seconds. Rotation is refused when the key comes from the filter or constant.
 - Keys are never logged, never included in any response, and compared only with `hash_equals`.
 
 ## Attacks the protocol must resist
@@ -35,7 +35,7 @@ description: Trust model, key handling, and the specific attacks this plugin mus
 | Open redirect | Every redirect target (`redirect_to`, IdP callback URLs) is validated against the destination site's own URL host; extra hosts only via the `pv_ms_sso/allowed_redirect_hosts` filter; final hop is `wp_safe_redirect` |
 | Privilege escalation | Scope checked at mint *and* at redemption; `aud` must equal the destination blog ID and `iss` the configured IdP; the `user_may_sso` filter applies on both sides |
 | Information leak via probe | `GET /wp-json/pv-wpms-sso/v1/session` answers `{authenticated:false}` unless the `Origin` matches a registered site URL's scheme, hostname, and port (and matches the specified `client_blog_id` when given); user details only for credentialed, in-scope, allowlisted origins; `Cache-Control: no-store` |
-| Unauthorized provisioning | Auto-provisioning is off by default; only a super admin of the identity site's network can turn it on and pick the role; the role must be registered on the identity site, checked when the setting is saved and again when an account is created, and an unregistered role creates no account; provisioned users still face the destination network's SSO scope |
+| Unauthorized provisioning | Auto-provisioning is off by default; only a super admin of the identity site's network (in the UI) or trusted code via `pv_ms_sso/saml_settings` can turn it on and pick the role; the role must be registered on the identity site, checked when saved in the UI and always checked again when an account is created, and an unregistered role creates no account; provisioned users still face the destination network's SSO scope |
 | Timing side channels | `hash_equals` for signatures; opaque errors ("access denied") on login screens rather than which check failed |
 
 ## Reporting

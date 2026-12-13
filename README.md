@@ -32,7 +32,8 @@ Existing local sessions that predate a hand-off are not discovered across domain
 - **Login-page session check**: automatic sign-in or one-click "Continue as", and no button for anyone it would refuse.
 - **External SSO via SAML 2.0** (OneLogin, Okta, any SAML IdP): one more button on every login screen, terminating at the identity site and continuing through the same ticket flow. Email-based user mapping with opt-in auto-provisioning. See [External SSO (SAML)](#external-sso-saml).
 - **Network settings screen** (Settings → SSO) and **WP-CLI** (`wp pv-ms-sso status`, `wp pv-ms-sso rotate-key`).
-- **Key management**: one HMAC key per identity site, lazily generated, rotatable from the UI or CLI, overridable via a `PV_MS_SSO_KEY` wp-config constant.
+- **Key management**: one HMAC key per identity site, lazily generated, rotatable from the UI or CLI, overridable via the `pv_ms_sso/signing_key` filter or a `PV_MS_SSO_KEY` wp-config constant.
+- **Code-first configuration**: short-circuit filters (`pv_ms_sso/settings`, `pv_ms_sso/saml_settings`, `pv_ms_sso/signing_key`) supply configuration from code or secret vaults with zero database reads and hide the corresponding admin forms automatically.
 - Bundled php-saml for external SSO; PHP 8.2+, WordPress 6.5+, network-activated. Test tooling is development-only.
 
 ## Installation
@@ -68,7 +69,7 @@ For cross-network SSO with wp-multi-network on the same database, point each par
 
 After saving, sign in on the identity site and open another site's `wp-login.php` over HTTPS. With an eligible account, expect automatic sign-in or the **Continue as** button, depending on the destination network's settings. `wp pv-ms-sso status --url=https://client.example.com` shows the effective settings for that site.
 
-If your platform keeps signing keys outside the database, use a stable secret for `PV_MS_SSO_KEY`. See [Signing key setup](https://github.com/pluginverse/pv-ms-sso/blob/main/docs/guides/customizing.md#configure-a-signing-key).
+If your platform keeps configuration or signing keys outside the database, use the `pv_ms_sso/settings`, `pv_ms_sso/saml_settings`, and `pv_ms_sso/signing_key` filters (or a stable secret for `PV_MS_SSO_KEY`). See [Code-based configuration and signing key setup](https://github.com/pluginverse/pv-ms-sso/blob/main/docs/guides/customizing.md#configure-settings-in-code-zero-database-reads).
 
 ## External SSO (SAML)
 
@@ -86,6 +87,9 @@ Users signing in through SAML pass the same destination-network scope as everyon
 
 ### Filters
 
+- `pv_ms_sso/settings` (`?array $settings, int $network_id`) — short-circuit network SSO settings before reading the database. Return an array (omitted keys take defaults) to configure from code and hide **Network Admin → Settings → SSO** for that network, or `null` to use stored settings.
+- `pv_ms_sso/saml_settings` (`?array $settings, int $network_id`) — short-circuit external SAML settings before reading the database. Return an array to configure from code (hiding the SAML form on **Settings → SSO**), or `null` to use stored settings.
+- `pv_ms_sso/signing_key` (`?string $signing_key, int $idp_blog_id`) — short-circuit the HMAC signing key before checking `PV_MS_SSO_KEY` or reading the database. Return 64 lowercase hexadecimal characters (for secret-vault functions or per-IdP-site keys), or `null` to fall back.
 - `pv_ms_sso/button_label` (string, $network_name) — filters the configured network button label or its default, "Sign in with {network name}".
 - `pv_ms_sso/dark_mode` (bool, $blog_id) — return `true` to use dark-background styling for the network and SAML buttons and their divider. Defaults to `false` (light styling). `$blog_id` is the current login site's ID.
 - `pv_ms_sso/user_may_sso` (bool, $user_id, $client_blog_id) — override the scope policy; applies at mint and redemption.

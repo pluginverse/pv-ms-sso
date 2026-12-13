@@ -67,4 +67,50 @@ final class SamlSettingsTest extends TestCase {
 		self::assertSame( '', $merged['idp_entity_id'] );
 		self::assertSame( '', $merged['button_label'] );
 	}
+
+	public function testSettingsAreConfiguredRequiresEnabledAndAllThreeIdpFields(): void {
+		$complete = SamlSettings::mergeWithDefaults( [
+			'enabled'       => true,
+			'idp_entity_id' => 'https://idp.example.org/metadata',
+			'idp_sso_url'   => 'https://idp.example.org/sso',
+			'idp_x509cert'  => 'MIIC8DCCAdigAwIBAgIQ==',
+		] );
+
+		self::assertTrue( SamlSettings::settingsAreConfigured( $complete ) );
+		self::assertFalse( SamlSettings::settingsAreConfigured( array_merge( $complete, [ 'enabled' => false ] ) ) );
+		self::assertFalse( SamlSettings::settingsAreConfigured( array_merge( $complete, [ 'idp_entity_id' => '' ] ) ) );
+		self::assertFalse( SamlSettings::settingsAreConfigured( array_merge( $complete, [ 'idp_sso_url' => '' ] ) ) );
+		self::assertFalse( SamlSettings::settingsAreConfigured( array_merge( $complete, [ 'idp_x509cert' => '' ] ) ) );
+	}
+
+	/**
+	 * @dataProvider booleanStringProvider
+	 * @param mixed $input
+	 */
+	public function testBooleanStringsFromEnvDoNotEnableSamlOrProvisioning( $input, bool $expected ): void {
+		$merged = SamlSettings::mergeWithDefaults( [
+			'enabled'        => $input,
+			'auto_provision' => $input,
+		] );
+
+		self::assertSame( $expected, $merged['enabled'] );
+		self::assertSame( $expected, $merged['auto_provision'] );
+	}
+
+	/** @return array<string, array{mixed, bool}> */
+	public static function booleanStringProvider(): array {
+		return [
+			'string false'  => [ 'false', false ],
+			'string FALSE'  => [ 'FALSE', false ],
+			'string off'    => [ 'off', false ],
+			'string no'     => [ 'no', false ],
+			'string 0'      => [ '0', false ],
+			'empty string'  => [ '', false ],
+			'unrecognized'  => [ 'maybe', false ],
+			'string true'   => [ 'true', true ],
+			'string yes'    => [ 'yes', true ],
+			'string on'     => [ 'on', true ],
+			'string 1'      => [ '1', true ],
+		];
+	}
 }

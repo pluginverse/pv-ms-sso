@@ -45,6 +45,10 @@ final class SettingsPage {
 	private const NONCE_ACTION = 'pv_wpms_sso_settings';
 
 	public static function register(): void {
+		if ( Settings::SOURCE_FILTER === Settings::filterSourceForNetwork( get_current_network_id() ) ) {
+			return;
+		}
+
 		add_submenu_page(
 			'settings.php',
 			__( 'Network Single Sign-On', 'pv-ms-sso' ),
@@ -70,19 +74,48 @@ final class SettingsPage {
 			$notice = self::handlePost( $networkId );
 		}
 
-		$settings     = Settings::forNetwork( $networkId );
-		$idpBlogId    = Settings::resolveIdpBlogId( $networkId );
-		$idpSiteUrl   = get_site_url( $idpBlogId );
-		$signingKey   = KeyStore::getForBlog( $idpBlogId );
-		$fingerprint  = KeyStore::fingerprint( $signingKey );
-		$keyOverridden = KeyStore::hasConfiguredKey();
+		$resolvedSettings = Settings::resolveForNetwork( $networkId );
+		if ( $resolvedSettings['filtered'] ) {
+			self::renderCodeManagedHtml( $resolvedSettings['source'], $notice );
 
-		self::renderHtml( $networkId, $settings, $idpSiteUrl, $fingerprint, $keyOverridden, $notice );
+			return;
+		}
+
+		$settings    = $resolvedSettings['settings'];
+		$idpBlogId   = Settings::resolveIdpBlogIdFromConfigured( $networkId, $settings['idp_blog_id'] );
+		$idpSiteUrl  = get_site_url( $idpBlogId );
+		$resolvedKey = KeyStore::resolveForBlog( $idpBlogId );
+		$fingerprint = KeyStore::fingerprint( $resolvedKey['key'] );
+
+		self::renderHtml( $networkId, $settings, $idpSiteUrl, $fingerprint, $resolvedKey['source'], $notice );
 		self::renderSamlSection( $idpBlogId, $notice );
 	}
 
 	/**
+	 * @param 'filter'|'invalid_filter'|'database' $settingsSource
+	 * @param array{type: string, message: string}|null $notice
+	 */
+	private static function renderCodeManagedHtml( string $settingsSource, ?array $notice ): void {
+		?>
+		<div class="wrap">
+			<h1><?php esc_html_e( 'Network Single Sign-On', 'pv-ms-sso' ); ?></h1>
+
+			<?php if ( null !== $notice ) : ?>
+				<div class="notice notice-<?php echo esc_attr( $notice['type'] ); ?> is-dismissible"><p><?php echo esc_html( $notice['message'] ); ?></p></div>
+			<?php endif; ?>
+
+			<?php if ( Settings::SOURCE_INVALID_FILTER === $settingsSource ) : ?>
+				<div class="notice notice-error inline"><p><?php esc_html_e( 'Network single sign-on is disabled because the pv_ms_sso/settings filter returned an invalid value.', 'pv-ms-sso' ); ?></p></div>
+			<?php else : ?>
+				<p><?php esc_html_e( 'Network single sign-on settings are configured in code.', 'pv-ms-sso' ); ?></p>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/**
 	 * @param array{enabled: bool, idp_blog_id: int, scope: string, button_label: string, auto_sign_in: bool} $settings
+	 * @param 'filter'|'invalid_filter'|'constant'|'database' $keySource
 	 * @param array{type: string, message: string}|null $notice
 	 */
 	private static function renderHtml(
@@ -90,7 +123,7 @@ final class SettingsPage {
 		array $settings,
 		string $idpSiteUrl,
 		string $keyFingerprint,
-		bool $keyOverridden,
+		string $keySource,
 		?array $notice
 	): void {
 		$formUrl = add_query_arg( 'page', self::MENU_SLUG, network_admin_url( 'settings.php' ) );
@@ -182,24 +215,30 @@ final class SettingsPage {
 			<hr />
 
 			<h2><?php esc_html_e( 'Signing key', 'pv-ms-sso' ); ?></h2>
-			<p>
-				<?php
-				printf(
-					/* translators: %s: key fingerprint. */
-					esc_html__( 'Current key fingerprint: %s', 'pv-ms-sso' ),
-					'<code>' . esc_html( $keyFingerprint ) . '</code>'
-				);
-				?>
-			</p>
-			<?php if ( $keyOverridden ) : ?>
-			<p><?php esc_html_e( 'The signing key is configured in wp-config. Rotate it there.', 'pv-ms-sso' ); ?></p>
+			<?php if ( KeyStore::SOURCE_INVALID_FILTER === $keySource ) : ?>
+				<div class="notice notice-error inline"><p><?php esc_html_e( 'The signing key filter returned an invalid value. Single sign-on tickets cannot be verified until pv_ms_sso/signing_key returns 64 lowercase hexadecimal characters.', 'pv-ms-sso' ); ?></p></div>
 			<?php else : ?>
-				<form method="post" action="<?php echo esc_url( $formUrl ); ?>"
-					onsubmit="return confirm('<?php echo esc_js( __( 'Rotate the signing key? Outstanding tickets (at most 60 seconds of them) become invalid.', 'pv-ms-sso' ) ); ?>');">
-					<?php wp_nonce_field( self::NONCE_ACTION ); ?>
-					<input type="hidden" name="action" value="rotate_key" />
-					<?php submit_button( __( 'Rotate key', 'pv-ms-sso' ), 'secondary', 'submit', false ); ?>
-				</form>
+				<p>
+					<?php
+					printf(
+						/* translators: %s: key fingerprint. */
+						esc_html__( 'Current key fingerprint: %s', 'pv-ms-sso' ),
+						'<code>' . esc_html( $keyFingerprint ) . '</code>'
+					);
+					?>
+				</p>
+				<?php if ( KeyStore::SOURCE_FILTER === $keySource ) : ?>
+					<p><?php esc_html_e( 'The signing key is configured via a filter. Rotate it there.', 'pv-ms-sso' ); ?></p>
+				<?php elseif ( KeyStore::SOURCE_CONSTANT === $keySource ) : ?>
+					<p><?php esc_html_e( 'The signing key is configured in wp-config. Rotate it there.', 'pv-ms-sso' ); ?></p>
+				<?php else : ?>
+					<form method="post" action="<?php echo esc_url( $formUrl ); ?>"
+						onsubmit="return confirm('<?php echo esc_js( __( 'Rotate the signing key? Outstanding tickets (at most 60 seconds of them) become invalid.', 'pv-ms-sso' ) ); ?>');">
+						<?php wp_nonce_field( self::NONCE_ACTION ); ?>
+						<input type="hidden" name="action" value="rotate_key" />
+						<?php submit_button( __( 'Rotate key', 'pv-ms-sso' ), 'secondary', 'submit', false ); ?>
+					</form>
+				<?php endif; ?>
 			<?php endif; ?>
 		</div>
 		<?php
@@ -211,6 +250,13 @@ final class SettingsPage {
 
 		if ( ! current_user_can( self::CAPABILITY ) ) {
 			wp_die( esc_html__( 'You do not have permission to manage network single sign-on settings.', 'pv-ms-sso' ) );
+		}
+
+		if ( Settings::isFilteredForNetwork( $networkId ) ) {
+			return [
+				'type'    => 'error',
+				'message' => __( 'Network single sign-on settings are configured in code and cannot be saved here.', 'pv-ms-sso' ),
+			];
 		}
 
 		$postedAction = isset( $_POST['action'] ) && is_string( $_POST['action'] )
@@ -244,7 +290,28 @@ final class SettingsPage {
 		}
 
 		if ( 'rotate_key' === $postedAction ) {
-			KeyStore::rotateForBlog( Settings::resolveIdpBlogId( $networkId ) );
+			$idpBlogId = Settings::resolveIdpBlogId( $networkId );
+			$keySource = KeyStore::configuredKeySource( $idpBlogId );
+			if ( KeyStore::SOURCE_INVALID_FILTER === $keySource ) {
+				return [
+					'type'    => 'error',
+					'message' => __( 'The signing key filter returned an invalid value. Fix the pv_ms_sso/signing_key filter instead of rotating here.', 'pv-ms-sso' ),
+				];
+			}
+			if ( KeyStore::SOURCE_FILTER === $keySource ) {
+				return [
+					'type'    => 'error',
+					'message' => __( 'The signing key is configured via a filter. Rotate it there.', 'pv-ms-sso' ),
+				];
+			}
+			if ( KeyStore::SOURCE_CONSTANT === $keySource ) {
+				return [
+					'type'    => 'error',
+					'message' => __( 'The signing key is configured in wp-config. Rotate it there.', 'pv-ms-sso' ),
+				];
+			}
+
+			KeyStore::rotateForBlog( $idpBlogId );
 
 			return [
 				'type'    => 'success',
@@ -308,16 +375,21 @@ final class SettingsPage {
 		$idpNetworkId     = $idpSite instanceof WP_Site ? (int) $idpSite->site_id : $currentNetworkId;
 		$crossNetwork     = $idpNetworkId !== $currentNetworkId;
 
-		$samlSettings = SamlSettings::forNetwork( $idpNetworkId );
+		$resolvedSaml = SamlSettings::resolveForNetwork( $idpNetworkId );
+		$samlSettings = $resolvedSaml['settings'];
+		$samlFiltered = $resolvedSaml['filtered'];
+		$samlInvalid  = SamlSettings::SOURCE_INVALID_FILTER === $resolvedSaml['source'];
 		$samlRunnable = \PV\MsSso\saml_library_available();
 
 		switch_to_blog( $idpBlogId );
-		$metadataUrl = rest_url( AuthorizeEndpoint::REST_NAMESPACE . SamlMetadata::ROUTE );
-		$acsUrl      = SamlProvider::acsUrl();
+		$metadataUrl       = rest_url( AuthorizeEndpoint::REST_NAMESPACE . SamlMetadata::ROUTE );
+		$acsUrl            = SamlProvider::acsUrl();
+		$identitySiteRoles = ( ! $samlFiltered || $samlSettings['auto_provision'] )
+			? UserMapping::registeredRoles()
+			: [];
 		restore_current_blog();
 
-		$identitySiteRoles    = self::identitySiteRoles( $idpBlogId );
-		$storedRoleRegistered = array_key_exists( $samlSettings['default_role'], $identitySiteRoles );
+		$configuredRoleRegistered = array_key_exists( $samlSettings['default_role'], $identitySiteRoles );
 
 		$formUrl = add_query_arg( 'page', self::MENU_SLUG, network_admin_url( 'settings.php' ) );
 		?>
@@ -331,14 +403,25 @@ final class SettingsPage {
 		<?php if ( $crossNetwork ) : ?>
 			<div class="notice notice-info"><p><?php esc_html_e( 'This network uses an identity site of another network; the SAML application below belongs to that network\'s identity site.', 'pv-ms-sso' ); ?></p></div>
 		<?php endif; ?>
-		<?php if ( $samlSettings['auto_provision'] && ! $storedRoleRegistered ) : ?>
+		<?php if ( $samlInvalid ) : ?>
+			<div class="notice notice-error inline"><p><?php esc_html_e( 'External single sign-on (SAML) is disabled because the pv_ms_sso/saml_settings filter returned an invalid value.', 'pv-ms-sso' ); ?></p></div>
+		<?php endif; ?>
+		<?php if ( $samlSettings['auto_provision'] && ! $configuredRoleRegistered ) : ?>
 			<div class="notice notice-warning"><p>
 				<?php
-				printf(
-					/* translators: %s: role name. */
-					esc_html__( 'Auto-provisioning is on, but its role %s is no longer registered on the identity site. No accounts are created until you choose another role and save.', 'pv-ms-sso' ),
-					'<code>' . esc_html( $samlSettings['default_role'] ) . '</code>'
-				);
+				if ( $samlFiltered ) {
+					printf(
+						/* translators: %s: role name. */
+						esc_html__( 'Auto-provisioning is on, but its configured role %s is not registered on the identity site. No accounts are created until your configuration uses a registered role.', 'pv-ms-sso' ),
+						'<code>' . esc_html( $samlSettings['default_role'] ) . '</code>'
+					);
+				} else {
+					printf(
+						/* translators: %s: role name. */
+						esc_html__( 'Auto-provisioning is on, but its role %s is no longer registered on the identity site. No accounts are created until you choose another role and save.', 'pv-ms-sso' ),
+						'<code>' . esc_html( $samlSettings['default_role'] ) . '</code>'
+					);
+				}
 				?>
 			</p></div>
 		<?php endif; ?>
@@ -355,64 +438,68 @@ final class SettingsPage {
 			</tr>
 		</table>
 
-		<form method="post" action="<?php echo esc_url( $formUrl ); ?>">
-			<?php wp_nonce_field( self::NONCE_ACTION ); ?>
-			<input type="hidden" name="action" value="save_saml_settings" />
+		<?php if ( $samlFiltered ) : ?>
+			<p><?php esc_html_e( 'External single sign-on (SAML) settings are configured in code.', 'pv-ms-sso' ); ?></p>
+		<?php else : ?>
+			<form method="post" action="<?php echo esc_url( $formUrl ); ?>">
+				<?php wp_nonce_field( self::NONCE_ACTION ); ?>
+				<input type="hidden" name="action" value="save_saml_settings" />
 
-			<table class="form-table" role="presentation">
-				<tr>
-					<th scope="row"><?php esc_html_e( 'Enable SAML single sign-on', 'pv-ms-sso' ); ?></th>
-					<td>
-						<label>
-							<input type="checkbox" name="saml_enabled" value="1" <?php checked( $samlSettings['enabled'] ); ?> />
-							<?php esc_html_e( 'Show the external SSO button', 'pv-ms-sso' ); ?>
-						</label>
-					</td>
-				</tr>
-				<tr>
-					<th scope="row"><label for="pv-ms-sso-saml-entity"><?php esc_html_e( 'IdP entity ID (issuer)', 'pv-ms-sso' ); ?></label></th>
-					<td><input type="url" class="regular-text" name="saml_idp_entity_id" id="pv-ms-sso-saml-entity" value="<?php echo esc_attr( $samlSettings['idp_entity_id'] ); ?>" placeholder="https://app.onelogin.com/saml/metadata/123456" /></td>
-				</tr>
-				<tr>
-					<th scope="row"><label for="pv-ms-sso-saml-sso"><?php esc_html_e( 'IdP single sign-on URL', 'pv-ms-sso' ); ?></label></th>
-					<td><input type="url" class="regular-text" name="saml_idp_sso_url" id="pv-ms-sso-saml-sso" value="<?php echo esc_attr( $samlSettings['idp_sso_url'] ); ?>" placeholder="https://example.onelogin.com/trust/saml2/http-redirect/sso/123456" /></td>
-				</tr>
-				<tr>
-					<th scope="row"><label for="pv-ms-sso-saml-cert"><?php esc_html_e( 'IdP X.509 certificate', 'pv-ms-sso' ); ?></label></th>
-					<td>
-						<textarea class="large-text" rows="4" name="saml_idp_x509cert" id="pv-ms-sso-saml-cert" placeholder="<?php esc_attr_e( 'PEM or base64 body of the IdP signing certificate', 'pv-ms-sso' ); ?>"><?php echo esc_textarea( $samlSettings['idp_x509cert'] ); ?></textarea>
-						<p class="description"><?php esc_html_e( 'Responses must be signed with this certificate (message-signed, RSA-SHA256).', 'pv-ms-sso' ); ?></p>
-					</td>
-				</tr>
-				<tr>
-					<th scope="row"><label for="pv-ms-sso-saml-label"><?php esc_html_e( 'Button label', 'pv-ms-sso' ); ?></label></th>
-					<td>
-						<input type="text" class="regular-text" name="saml_button_label" id="pv-ms-sso-saml-label" value="<?php echo esc_attr( $samlSettings['button_label'] ); ?>" placeholder="<?php esc_attr_e( 'Sign in with OneLogin', 'pv-ms-sso' ); ?>" />
-					</td>
-				</tr>
-				<tr>
-					<th scope="row"><?php esc_html_e( 'Auto-provision users', 'pv-ms-sso' ); ?></th>
-					<td>
-						<label>
-							<input type="checkbox" name="saml_auto_provision" value="1" <?php checked( $samlSettings['auto_provision'] ); ?> />
-							<?php esc_html_e( 'Create a network user on first sign-in when the email does not match an existing account', 'pv-ms-sso' ); ?>
-						</label><br />
-						<label for="pv-ms-sso-saml-role" class="screen-reader-text"><?php esc_html_e( 'Role for new accounts', 'pv-ms-sso' ); ?></label>
-						<select name="saml_default_role" id="pv-ms-sso-saml-role">
-							<?php if ( ! $storedRoleRegistered ) : ?>
-								<option value="" selected disabled><?php esc_html_e( '— Select a role —', 'pv-ms-sso' ); ?></option>
-							<?php endif; ?>
-							<?php foreach ( $identitySiteRoles as $roleValue => $roleLabel ) : ?>
-								<option value="<?php echo esc_attr( $roleValue ); ?>" <?php selected( $roleValue, $samlSettings['default_role'] ); ?>><?php echo esc_html( $roleLabel ); ?></option>
-							<?php endforeach; ?>
-						</select>
-						<span class="description"><?php esc_html_e( 'Role given to provisioned users on the identity site, from the roles that site registers. Destination sites still apply the network SSO scope above.', 'pv-ms-sso' ); ?></span>
-					</td>
-				</tr>
-			</table>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Enable SAML single sign-on', 'pv-ms-sso' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="saml_enabled" value="1" <?php checked( $samlSettings['enabled'] ); ?> />
+								<?php esc_html_e( 'Show the external SSO button', 'pv-ms-sso' ); ?>
+							</label>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="pv-ms-sso-saml-entity"><?php esc_html_e( 'IdP entity ID (issuer)', 'pv-ms-sso' ); ?></label></th>
+						<td><input type="url" class="regular-text" name="saml_idp_entity_id" id="pv-ms-sso-saml-entity" value="<?php echo esc_attr( $samlSettings['idp_entity_id'] ); ?>" placeholder="https://app.onelogin.com/saml/metadata/123456" /></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="pv-ms-sso-saml-sso"><?php esc_html_e( 'IdP single sign-on URL', 'pv-ms-sso' ); ?></label></th>
+						<td><input type="url" class="regular-text" name="saml_idp_sso_url" id="pv-ms-sso-saml-sso" value="<?php echo esc_attr( $samlSettings['idp_sso_url'] ); ?>" placeholder="https://example.onelogin.com/trust/saml2/http-redirect/sso/123456" /></td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="pv-ms-sso-saml-cert"><?php esc_html_e( 'IdP X.509 certificate', 'pv-ms-sso' ); ?></label></th>
+						<td>
+							<textarea class="large-text" rows="4" name="saml_idp_x509cert" id="pv-ms-sso-saml-cert" placeholder="<?php esc_attr_e( 'PEM or base64 body of the IdP signing certificate', 'pv-ms-sso' ); ?>"><?php echo esc_textarea( $samlSettings['idp_x509cert'] ); ?></textarea>
+							<p class="description"><?php esc_html_e( 'Responses must be signed with this certificate (message-signed, RSA-SHA256).', 'pv-ms-sso' ); ?></p>
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><label for="pv-ms-sso-saml-label"><?php esc_html_e( 'Button label', 'pv-ms-sso' ); ?></label></th>
+						<td>
+							<input type="text" class="regular-text" name="saml_button_label" id="pv-ms-sso-saml-label" value="<?php echo esc_attr( $samlSettings['button_label'] ); ?>" placeholder="<?php esc_attr_e( 'Sign in with OneLogin', 'pv-ms-sso' ); ?>" />
+						</td>
+					</tr>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Auto-provision users', 'pv-ms-sso' ); ?></th>
+						<td>
+							<label>
+								<input type="checkbox" name="saml_auto_provision" value="1" <?php checked( $samlSettings['auto_provision'] ); ?> />
+								<?php esc_html_e( 'Create a network user on first sign-in when the email does not match an existing account', 'pv-ms-sso' ); ?>
+							</label><br />
+							<label for="pv-ms-sso-saml-role" class="screen-reader-text"><?php esc_html_e( 'Role for new accounts', 'pv-ms-sso' ); ?></label>
+							<select name="saml_default_role" id="pv-ms-sso-saml-role">
+								<?php if ( ! $configuredRoleRegistered ) : ?>
+									<option value="" selected disabled><?php esc_html_e( '— Select a role —', 'pv-ms-sso' ); ?></option>
+								<?php endif; ?>
+								<?php foreach ( $identitySiteRoles as $roleValue => $roleLabel ) : ?>
+									<option value="<?php echo esc_attr( $roleValue ); ?>" <?php selected( $roleValue, $samlSettings['default_role'] ); ?>><?php echo esc_html( $roleLabel ); ?></option>
+								<?php endforeach; ?>
+							</select>
+							<span class="description"><?php esc_html_e( 'Role given to provisioned users on the identity site, from the roles that site registers. Destination sites still apply the network SSO scope above.', 'pv-ms-sso' ); ?></span>
+						</td>
+					</tr>
+				</table>
 
-			<?php submit_button( __( 'Save SAML settings', 'pv-ms-sso' ) ); ?>
-		</form>
+				<?php submit_button( __( 'Save SAML settings', 'pv-ms-sso' ) ); ?>
+			</form>
+		<?php endif; ?>
 		<?php
 	}
 
@@ -429,6 +516,13 @@ final class SettingsPage {
 			return [
 				'type'    => 'error',
 				'message' => __( 'The identity site belongs to another network; only super admins may edit its SAML application.', 'pv-ms-sso' ),
+			];
+		}
+
+		if ( SamlSettings::isFilteredForNetwork( $idpNetworkId ) ) {
+			return [
+				'type'    => 'error',
+				'message' => __( 'External single sign-on (SAML) settings are configured in code and cannot be saved here.', 'pv-ms-sso' ),
 			];
 		}
 

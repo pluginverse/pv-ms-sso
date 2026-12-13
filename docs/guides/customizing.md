@@ -47,6 +47,60 @@ add_filter( 'pv_ms_sso/check_session_on_login_page', '__return_false' );
 
 The destination site's SSO scope still governs access. See the [README hook reference](../../README.md#hooks) for access, hand-off, and redirect filters.
 
+## Configure settings in code (zero database reads)
+
+Enterprise and version-controlled installs can provide network SSO settings, SAML settings, and HMAC signing keys directly from a must-use plugin or secret vault instead of storing them in `wp_sitemeta` / `wp_options`. Each filter defaults to `null` and runs **before** any database read:
+
+- Return an array (or 64-character lowercase hex signing key) to bypass the database completely. Omitted array keys take plugin defaults rather than stored database values, and unknown keys emit `_doing_it_wrong()`.
+- Return `null` only when you intentionally want that network or identity site to fall back to stored settings (useful on multi-network installs where only some networks are configured in code).
+- Any other non-null return (such as `false` or `''` on a secret-vault error) emits `_doing_it_wrong()` and **fails closed** with zero database reads or writes.
+
+When `pv_ms_sso/settings` returns a non-null value for the current network, the entire **Network Admin → Settings → SSO** screen is hidden for that network. If that network also uses SAML, configure SAML via `pv_ms_sso/saml_settings` as well; if its signing key still lives in the database, rotate it with `wp pv-ms-sso rotate-key` (or move the key to `pv_ms_sso/signing_key` / `PV_MS_SSO_KEY`). Use `wp pv-ms-sso status` to inspect active settings, sources, key fingerprints, warnings, and SAML SP metadata / ACS URLs.
+
+```php
+add_filter( 'pv_ms_sso/settings', static function ( $settings, int $networkId ) {
+    // Scope to specific networks if this install has multiple networks.
+    if ( 1 !== $networkId ) {
+        return $settings;
+    }
+
+    return [
+        'enabled'      => true,
+        'idp_blog_id'  => 1,
+        'scope'        => 'site_members',
+        'auto_sign_in' => true,
+        'button_label' => '',
+    ];
+}, 10, 2 );
+
+add_filter( 'pv_ms_sso/saml_settings', static function ( $settings, int $networkId ) {
+    // Only the identity site's network owns SAML settings; leave other networks on their existing fallback.
+    if ( 1 !== $networkId ) {
+        return $settings;
+    }
+
+    return [
+        'enabled'        => true,
+        'idp_entity_id'  => (string) getenv( 'PV_MS_SSO_SAML_ENTITY_ID' ),
+        'idp_sso_url'    => (string) getenv( 'PV_MS_SSO_SAML_SSO_URL' ),
+        'idp_x509cert'   => (string) getenv( 'PV_MS_SSO_SAML_X509CERT' ),
+        'button_label'   => 'Sign in with OneLogin',
+        'auto_provision' => false,
+        'default_role'   => 'subscriber',
+    ];
+}, 10, 2 );
+```
+
+Because `Settings::forNetwork()` is called multiple times during a login request, memoize per request inside your callback if any of the three filters (`pv_ms_sso/settings`, `pv_ms_sso/saml_settings`, or `pv_ms_sso/signing_key`) performs remote vault or network I/O.
+
+If you configure `pv_ms_sso/settings` in code and do **not** use SAML, also return an empty array from `pv_ms_sso/saml_settings` so login screens skip reading `pv_wpms_sso_saml` from the database:
+
+```php
+add_filter( 'pv_ms_sso/saml_settings', '__return_empty_array' );
+```
+
+If you only filter `pv_ms_sso/saml_settings` (for example, to keep SAML IdP config in environment variables while still managing network SSO in the admin UI), **Settings → SSO** stays visible and only the SAML form is replaced with a read-only notice.
+
 ## Configure a signing key
 
 By default, the plugin generates and stores one signing key per identity site. If your platform stores secrets outside the database, generate a key once from a private terminal.
@@ -55,4 +109,25 @@ By default, the plugin generates and stores one signing key per identity site. I
 php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'
 ```
 
-Store the result in your secret manager and set the `PV_MS_SSO_KEY` constant in `wp-config.php` to that same 64-character lowercase hexadecimal value on every server that serves this installation. A configured key overrides the stored keys for the installation. When you rotate the configured key, deploy the replacement consistently across servers. Rotation invalidates outstanding SSO tickets and local-session proofs. See the [security guide](security.md#keys).
+### Via a filter (recommended for secret vaults or managed hosts)
+
+On platforms where `wp-config.php` cannot be edited or secrets are read through a vault function (such as `vip_get_env_var()`), supply the 64-character lowercase hexadecimal key via `pv_ms_sso/signing_key`. The filter runs before `PV_MS_SSO_KEY` and before any database read, and receives the identity site's blog ID so multi-network installs with separate identity sites can return different keys.
+
+```php
+add_filter( 'pv_ms_sso/signing_key', static function ( $key, int $idpBlogId ) {
+    $vaultKey = vip_get_env_var( 'PV_MS_SSO_KEY', '' );
+
+    // Return '' (not null) on a vault miss so SSO fails closed instead of falling back to the database.
+    return is_string( $vaultKey ) ? trim( $vaultKey ) : '';
+}, 10, 2 );
+```
+
+Return `null` only for identity sites you intentionally leave on `PV_MS_SSO_KEY` or database storage. After moving an existing identity site to `pv_ms_sso/signing_key`, delete any old `pv_wpms_sso_key` option from that site's `wp_options` table so no stale key remains in the database:
+
+```sh
+wp option delete pv_wpms_sso_key --url=https://identity.example.com
+```
+
+### Via a `wp-config.php` constant
+
+When `wp-config.php` is under your control, store the result in your secret manager and set the `PV_MS_SSO_KEY` constant in `wp-config.php` to that same 64-character lowercase hexadecimal value on every server that serves this installation. A configured key overrides the stored keys for the installation. When you rotate the configured key, deploy the replacement consistently across servers. Rotation invalidates outstanding SSO tickets and local-session proofs. See the [security guide](security.md#keys).

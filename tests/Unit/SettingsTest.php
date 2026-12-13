@@ -66,4 +66,34 @@ final class SettingsTest extends TestCase {
 		self::assertFalse( Settings::mergeWithDefaults( [ 'enabled' => 0 ] )['enabled'] );
 		self::assertTrue( Settings::mergeWithDefaults( [ 'enabled' => 'yes' ] )['enabled'] );
 	}
+
+	/**
+	 * @dataProvider booleanStringProvider
+	 * @param mixed $input
+	 */
+	public function testBooleanStringsFromEnvAreParsedSafely( $input, bool $expectedEnabled, bool $expectedAutoSignIn ): void {
+		$merged = Settings::mergeWithDefaults( [
+			'enabled'      => $input,
+			'auto_sign_in' => $input,
+		] );
+
+		self::assertSame( $expectedEnabled, $merged['enabled'] );
+		self::assertSame( $expectedAutoSignIn, $merged['auto_sign_in'] );
+	}
+
+	/** @return array<string, array{mixed, bool, bool}> */
+	public static function booleanStringProvider(): array {
+		return [
+			'string false'   => [ 'false', false, false ],
+			'string FALSE'   => [ 'FALSE', false, false ],
+			'string off'     => [ 'off', false, false ],
+			'string no'      => [ 'no', false, false ],
+			'string 0'       => [ '0', false, false ],
+			'empty string'   => [ '', false, false ],
+			'string true'    => [ 'true', true, true ],
+			'string on'      => [ 'on', true, true ],
+			'string 1'       => [ '1', true, true ],
+			'unrecognized'   => [ 'maybe', true, true ],
+		];
+	}
 }

@@ -200,11 +200,13 @@ final class LoginScreen {
 		$network     = get_network( get_current_network_id() );
 		$networkName = null === $network ? '' : (string) $network->site_name;
 
+		$customLabel = self::customLabel();
+
 		/** Filter the SSO button label; default "Sign in with {network name}". */
 		$buttonLabel = (string) apply_filters(
 			'pv_ms_sso/button_label',
-			self::hasCustomLabel()
-				? self::customLabel()
+			'' !== $customLabel
+				? $customLabel
 				: sprintf(
 					/* translators: %s: network name. */
 					__( 'Sign in with %s', 'pv-ms-sso' ),
@@ -322,10 +324,6 @@ final class LoginScreen {
 		$action = sanitize_key( self::queryTextParam( 'action' ) );
 
 		return in_array( $action, [ '', 'login', 'loggedout' ], true );
-	}
-
-	private static function hasCustomLabel(): bool {
-		return '' !== self::customLabel();
 	}
 
 	private static function customLabel(): string {
