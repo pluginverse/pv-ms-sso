@@ -145,6 +145,8 @@ final class AuthorizeEndpoint {
 	private static function redirectResponse( string $location ): WP_REST_Response {
 		$response = new WP_REST_Response( null, 302 );
 		$response->header( 'Location', $location );
+		$response->header( 'Cache-Control', 'no-store' );
+		$response->header( 'Referrer-Policy', 'no-referrer' );
 
 		return $response;
 	}

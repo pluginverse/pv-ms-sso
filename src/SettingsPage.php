@@ -19,7 +19,10 @@ use function esc_url;
 use function esc_url_raw;
 use function get_blog_details;
 use function get_current_network_id;
+use function get_network_option;
 use function get_site_url;
+use function in_array;
+use function is_array;
 use function is_string;
 use function is_super_admin;
 use function network_admin_url;
@@ -32,6 +35,7 @@ use function sanitize_text_field;
 use function sanitize_textarea_field;
 use function switch_to_blog;
 use function wp_enqueue_script;
+use function wp_get_current_user;
 use function wp_unslash;
 use WP_Site;
 
@@ -103,14 +107,16 @@ final class SettingsPage {
 			return;
 		}
 
-		$settings    = $resolvedSettings['settings'];
-		$idpBlogId   = Settings::resolveIdpBlogIdFromConfigured( $networkId, $settings['idp_blog_id'] );
-		$idpSiteUrl  = get_site_url( $idpBlogId );
-		$resolvedKey = KeyStore::resolveForBlog( $idpBlogId );
-		$fingerprint = KeyStore::fingerprint( $resolvedKey['key'] );
+		$settings            = $resolvedSettings['settings'];
+		$idpBlogId           = Settings::resolveIdpBlogIdFromConfigured( $networkId, $settings['idp_blog_id'] );
+		$idpNetworkId        = self::networkIdForBlog( $idpBlogId, $networkId );
+		$canManageIdpNetwork = $idpNetworkId === $networkId || self::currentUserIsSuperAdminOfNetwork( $idpNetworkId );
+		$idpSiteUrl          = get_site_url( $idpBlogId );
+		$resolvedKey         = KeyStore::resolveForBlog( $idpBlogId );
+		$fingerprint         = KeyStore::fingerprint( $resolvedKey['key'] );
 
-		self::renderHtml( $networkId, $settings, $idpSiteUrl, $fingerprint, $resolvedKey['source'], $notice );
-		self::renderSamlSection( $idpBlogId, $notice );
+		self::renderHtml( $networkId, $settings, $idpSiteUrl, $fingerprint, $resolvedKey['source'], $canManageIdpNetwork, $notice );
+		self::renderSamlSection( $idpBlogId, $canManageIdpNetwork, $notice );
 	}
 
 	/**
@@ -146,6 +152,7 @@ final class SettingsPage {
 		string $idpSiteUrl,
 		string $keyFingerprint,
 		string $keySource,
+		bool $canManageIdpNetwork,
 		?array $notice
 	): void {
 		$formUrl = add_query_arg( 'page', self::MENU_SLUG, network_admin_url( 'settings.php' ) );
@@ -253,6 +260,8 @@ final class SettingsPage {
 					<p><?php esc_html_e( 'The signing key is configured via a filter. Rotate it there.', 'pv-ms-sso' ); ?></p>
 				<?php elseif ( KeyStore::SOURCE_CONSTANT === $keySource ) : ?>
 					<p><?php esc_html_e( 'The signing key is configured in wp-config. Rotate it there.', 'pv-ms-sso' ); ?></p>
+				<?php elseif ( ! $canManageIdpNetwork ) : ?>
+					<p><?php esc_html_e( 'The identity site belongs to another network; only super admins of that network may rotate its signing key.', 'pv-ms-sso' ); ?></p>
 				<?php else : ?>
 					<form method="post" action="<?php echo esc_url( $formUrl ); ?>"
 						data-pv-ms-sso-confirm="<?php echo esc_attr( __( 'Rotate the signing key? Outstanding tickets (at most 60 seconds of them) become invalid.', 'pv-ms-sso' ) ); ?>">
@@ -312,7 +321,15 @@ final class SettingsPage {
 		}
 
 		if ( 'rotate_key' === $postedAction ) {
-			$idpBlogId = Settings::resolveIdpBlogId( $networkId );
+			$idpBlogId    = Settings::resolveIdpBlogId( $networkId );
+			$idpNetworkId = self::networkIdForBlog( $idpBlogId, $networkId );
+			if ( $idpNetworkId !== $networkId && ! self::currentUserIsSuperAdminOfNetwork( $idpNetworkId ) ) {
+				return [
+					'type'    => 'error',
+					'message' => __( 'The identity site belongs to another network; only super admins of that network may rotate its signing key.', 'pv-ms-sso' ),
+				];
+			}
+
 			$keySource = KeyStore::configuredKeySource( $idpBlogId );
 			if ( KeyStore::SOURCE_INVALID_FILTER === $keySource ) {
 				return [
@@ -338,6 +355,13 @@ final class SettingsPage {
 			return [
 				'type'    => 'success',
 				'message' => __( 'Signing key rotated. Outstanding tickets (at most 60 seconds of them) are now invalid.', 'pv-ms-sso' ),
+			];
+		}
+
+		if ( 'save_settings' !== $postedAction ) {
+			return [
+				'type'    => 'error',
+				'message' => __( 'Unknown settings action. Settings were not saved.', 'pv-ms-sso' ),
 			];
 		}
 
@@ -387,14 +411,13 @@ final class SettingsPage {
 	 * External SSO (SAML) section. The SAML application describes the
 	 * identity site, which belongs to the network that owns it — for
 	 * cross-network setups this page edits that network's SAML settings,
-	 * and saving requires super admin.
+	 * and saving requires super-admin membership on that target network.
 	 *
 	 * @param array{type: string, message: string}|null $notice
 	 */
-	private static function renderSamlSection( int $idpBlogId, ?array $notice ): void {
+	private static function renderSamlSection( int $idpBlogId, bool $canManageIdpNetwork, ?array $notice ): void {
 		$currentNetworkId = get_current_network_id();
-		$idpSite          = get_blog_details( $idpBlogId );
-		$idpNetworkId     = $idpSite instanceof WP_Site ? (int) $idpSite->site_id : $currentNetworkId;
+		$idpNetworkId     = self::networkIdForBlog( $idpBlogId, $currentNetworkId );
 		$crossNetwork     = $idpNetworkId !== $currentNetworkId;
 
 		$resolvedSaml = SamlSettings::resolveForNetwork( $idpNetworkId );
@@ -406,7 +429,7 @@ final class SettingsPage {
 		switch_to_blog( $idpBlogId );
 		$metadataUrl       = rest_url( AuthorizeEndpoint::REST_NAMESPACE . SamlMetadata::ROUTE );
 		$acsUrl            = SamlProvider::acsUrl();
-		$identitySiteRoles = ( ! $samlFiltered || $samlSettings['auto_provision'] )
+		$identitySiteRoles = ( ( ! $samlFiltered && $canManageIdpNetwork ) || $samlSettings['auto_provision'] )
 			? UserMapping::registeredRoles()
 			: [];
 		restore_current_blog();
@@ -462,6 +485,8 @@ final class SettingsPage {
 
 		<?php if ( $samlFiltered ) : ?>
 			<p><?php esc_html_e( 'External single sign-on (SAML) settings are configured in code.', 'pv-ms-sso' ); ?></p>
+		<?php elseif ( ! $canManageIdpNetwork ) : ?>
+			<p><?php esc_html_e( 'The identity site belongs to another network; only super admins of that network may edit its SAML application.', 'pv-ms-sso' ); ?></p>
 		<?php else : ?>
 			<form method="post" action="<?php echo esc_url( $formUrl ); ?>">
 				<?php wp_nonce_field( self::NONCE_ACTION ); ?>
@@ -531,13 +556,12 @@ final class SettingsPage {
 	 */
 	private static function handleSamlPost( int $currentNetworkId, array $postedSettings ): array {
 		$idpBlogId    = Settings::resolveIdpBlogId( $currentNetworkId );
-		$idpSite      = get_blog_details( $idpBlogId );
-		$idpNetworkId = $idpSite instanceof WP_Site ? (int) $idpSite->site_id : $currentNetworkId;
+		$idpNetworkId = self::networkIdForBlog( $idpBlogId, $currentNetworkId );
 
-		if ( $idpNetworkId !== $currentNetworkId && ! is_super_admin() ) {
+		if ( $idpNetworkId !== $currentNetworkId && ! self::currentUserIsSuperAdminOfNetwork( $idpNetworkId ) ) {
 			return [
 				'type'    => 'error',
-				'message' => __( 'The identity site belongs to another network; only super admins may edit its SAML application.', 'pv-ms-sso' ),
+				'message' => __( 'The identity site belongs to another network; only super admins of that network may edit its SAML application.', 'pv-ms-sso' ),
 			];
 		}
 
@@ -561,6 +585,36 @@ final class SettingsPage {
 			'type'    => 'success',
 			'message' => __( 'SAML settings saved.', 'pv-ms-sso' ),
 		];
+	}
+
+	private static function networkIdForBlog( int $blogId, int $fallbackNetworkId ): int {
+		$site = get_blog_details( $blogId );
+
+		return $site instanceof WP_Site ? (int) $site->site_id : $fallbackNetworkId;
+	}
+
+	/**
+	 * Super-admin membership is per network in wp-multi-network installs.
+	 * Verify the current user is a super admin of $networkId specifically
+	 * (or listed in the global $super_admins override).
+	 */
+	private static function currentUserIsSuperAdminOfNetwork( int $networkId ): bool {
+		if ( get_current_network_id() === $networkId ) {
+			return is_super_admin();
+		}
+
+		$currentUser = wp_get_current_user();
+		if ( ! $currentUser->exists() ) {
+			return false;
+		}
+
+		if ( isset( $GLOBALS['super_admins'] ) && is_array( $GLOBALS['super_admins'] ) ) {
+			return in_array( $currentUser->user_login, $GLOBALS['super_admins'], true );
+		}
+
+		$superAdminLogins = get_network_option( $networkId, 'site_admins', [] );
+
+		return is_array( $superAdminLogins ) && in_array( $currentUser->user_login, $superAdminLogins, true );
 	}
 
 	/**

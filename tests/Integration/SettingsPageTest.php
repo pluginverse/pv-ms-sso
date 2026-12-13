@@ -23,6 +23,7 @@ use function remove_action;
 use function remove_filter;
 use function restore_current_blog;
 use function switch_to_blog;
+use function update_network_option;
 use function wp_create_nonce;
 use function wp_dequeue_script;
 use function wp_deregister_script;
@@ -399,6 +400,106 @@ final class SettingsPageTest extends WP_UnitTestCase {
 
 		self::assertSame( '', get_blog_option( $this->identityBlogId, KeyStore::OPTION_NAME, '' ) );
 		self::assertSame( self::STORED_ENTITY, SamlSettings::forNetwork( get_current_network_id() )['idp_entity_id'] );
+	}
+
+	public function testCrossNetworkAdminMustBeSuperAdminOfTargetNetworkForSamlAndKeyRotation(): void {
+		$currentNetworkId = get_current_network_id();
+		$otherNetworkId   = (int) self::factory()->network->create( [ 'domain' => 'other-idp.test', 'path' => '/' ] );
+		$otherIdpBlogId   = (int) self::factory()->blog->create( [ 'domain' => 'other-idp.test', 'path' => '/', 'site_id' => $otherNetworkId ] );
+
+		try {
+			Settings::save( $currentNetworkId, [ 'enabled' => true, 'idp_blog_id' => $otherIdpBlogId ] );
+			SamlSettings::save(
+				$otherNetworkId,
+				[
+					'enabled'        => false,
+					'idp_entity_id'  => self::STORED_ENTITY,
+					'auto_provision' => false,
+					'default_role'   => SamlSettings::DEFAULT_ROLE,
+				]
+			);
+			$originalKey = KeyStore::getForBlog( $otherIdpBlogId );
+			update_network_option( $otherNetworkId, 'site_admins', [ 'some_other_admin' ] );
+
+			// Super admin of current network only: cannot see or submit cross-network key rotation or SAML form.
+			$html = $this->renderSettingsPage();
+			self::assertStringContainsString( 'value="save_settings"', $html );
+			self::assertStringContainsString( 'only super admins of that network may rotate its signing key.', $html );
+			self::assertStringNotContainsString( 'value="rotate_key"', $html );
+			self::assertStringContainsString( 'only super admins of that network may edit its SAML application.', $html );
+			self::assertStringNotContainsString( 'value="save_saml_settings"', $html );
+
+			$_SERVER['REQUEST_METHOD'] = 'POST';
+			$_POST                     = [ 'action' => 'rotate_key' ];
+			$_REQUEST                  = [ '_wpnonce' => wp_create_nonce( self::NONCE_ACTION ) ];
+			$rotateRefusedHtml         = $this->renderSettingsPage();
+			self::assertStringContainsString( 'notice-error', $rotateRefusedHtml );
+			self::assertStringContainsString( 'only super admins of that network may rotate its signing key.', $rotateRefusedHtml );
+			self::assertSame( $originalKey, KeyStore::getForBlog( $otherIdpBlogId ) );
+
+			$samlRefusedHtml = $this->postSamlForm( 'subscriber' );
+			self::assertStringContainsString( 'notice-error', $samlRefusedHtml );
+			self::assertStringContainsString( 'only super admins of that network may edit its SAML application.', $samlRefusedHtml );
+			self::assertSame( self::STORED_ENTITY, SamlSettings::forNetwork( $otherNetworkId )['idp_entity_id'] );
+
+			// Once granted super admin on the target network, both UI forms and POSTs succeed.
+			update_network_option( $otherNetworkId, 'site_admins', [ 'settings_super_admin' ] );
+			$_SERVER['REQUEST_METHOD'] = 'GET';
+			$_POST                     = [];
+			$_REQUEST                  = [];
+
+			$allowedHtml = $this->renderSettingsPage();
+			self::assertStringContainsString( 'value="rotate_key"', $allowedHtml );
+			self::assertStringContainsString( 'value="save_saml_settings"', $allowedHtml );
+
+			$_SERVER['REQUEST_METHOD'] = 'POST';
+			$_POST                     = [ 'action' => 'rotate_key' ];
+			$_REQUEST                  = [ '_wpnonce' => wp_create_nonce( self::NONCE_ACTION ) ];
+			$rotateAllowedHtml         = $this->renderSettingsPage();
+			self::assertStringContainsString( 'Signing key rotated.', $rotateAllowedHtml );
+			self::assertNotSame( $originalKey, KeyStore::getForBlog( $otherIdpBlogId ) );
+
+			$samlAllowedHtml = $this->postSamlForm( 'subscriber' );
+			self::assertStringContainsString( 'SAML settings saved.', $samlAllowedHtml );
+			self::assertSame( self::POSTED_ENTITY, SamlSettings::forNetwork( $otherNetworkId )['idp_entity_id'] );
+		} finally {
+			wp_delete_site( $otherIdpBlogId );
+		}
+	}
+
+	public function testUnknownPostActionIsRefusedWithoutSavingSettings(): void {
+		$networkId = get_current_network_id();
+		Settings::save( $networkId, [ 'button_label' => 'Keep Existing Label' ] );
+
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST                     = [
+			'action'       => 'unexpected_action',
+			'button_label' => 'Should Not Overwrite',
+		];
+		$_REQUEST                  = [ '_wpnonce' => wp_create_nonce( self::NONCE_ACTION ) ];
+
+		$html = $this->renderSettingsPage();
+		self::assertStringContainsString( 'notice-error', $html );
+		self::assertStringContainsString( 'Unknown settings action. Settings were not saved.', $html );
+		self::assertSame( 'Keep Existing Label', Settings::forNetwork( $networkId )['button_label'] );
+	}
+
+	public function testSingleSiteNoticeRendersOnlyForUsersWhoCanActivatePlugins(): void {
+		ob_start();
+		\PV\MsSso\single_site_notice();
+		$adminNotice = (string) ob_get_clean();
+		self::assertStringContainsString( 'requires WordPress Multisite', $adminNotice );
+
+		$subscriberId = self::factory()->user->create( [ 'role' => 'subscriber' ] );
+		wp_set_current_user( $subscriberId );
+		try {
+			ob_start();
+			\PV\MsSso\single_site_notice();
+			$subscriberNotice = (string) ob_get_clean();
+			self::assertSame( '', $subscriberNotice );
+		} finally {
+			wp_set_current_user( $this->superAdminUserId );
+		}
 	}
 
 	/** @param mixed $submenu */

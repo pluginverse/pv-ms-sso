@@ -80,7 +80,10 @@ final class SsoFlowTest extends WP_UnitTestCase {
 		$response = AuthorizeEndpoint::handleRequest( $this->authorizeRequest( 'flow-state-1' ) );
 
 		self::assertSame( 302, $response->get_status() );
-		$location = (string) $response->get_headers()['Location'];
+		$headers = $response->get_headers();
+		self::assertSame( 'no-store', $headers['Cache-Control'] ?? null );
+		self::assertSame( 'no-referrer', $headers['Referrer-Policy'] ?? null );
+		$location = (string) $headers['Location'];
 		self::assertStringContainsString( 'pv_wpms_sso=callback', $location );
 		self::assertStringContainsString( 'state=flow-state-1', $location );
 
@@ -99,7 +102,10 @@ final class SsoFlowTest extends WP_UnitTestCase {
 		$response = AuthorizeEndpoint::handleRequest( $this->authorizeRequest( 'flow-state-2' ) );
 
 		self::assertSame( 302, $response->get_status() );
-		$location = (string) $response->get_headers()['Location'];
+		$headers = $response->get_headers();
+		self::assertSame( 'no-store', $headers['Cache-Control'] ?? null );
+		self::assertSame( 'no-referrer', $headers['Referrer-Policy'] ?? null );
+		$location = (string) $headers['Location'];
 		self::assertStringContainsString( '/wp-login.php', $location );
 
 		// Permalink-agnostic: decode the redirect_to chain and expect the authorize URL back.
@@ -118,9 +124,12 @@ final class SsoFlowTest extends WP_UnitTestCase {
 		$response = AuthorizeEndpoint::handleRequest( $this->authorizeRequest( 'flow-state-3' ) );
 
 		self::assertSame( 302, $response->get_status() );
+		$headers = $response->get_headers();
+		self::assertSame( 'no-store', $headers['Cache-Control'] ?? null );
+		self::assertSame( 'no-referrer', $headers['Referrer-Policy'] ?? null );
 		self::assertStringContainsString(
 			'error=' . AuthorizeEndpoint::ERROR_ACCESS_DENIED,
-			(string) $response->get_headers()['Location']
+			(string) $headers['Location']
 		);
 
 		restore_current_blog();

@@ -32,6 +32,10 @@
 namespace PV\MsSso;
 
 use function add_action;
+use function current_user_can;
+use function esc_html__;
+use function is_multisite;
+use function printf;
 use function register_activation_hook;
 use function spl_autoload_register;
 
@@ -44,6 +48,23 @@ const PLUGIN_FILE = __FILE__;
 // composer.json declares the PHP floor, but installs without Composer do not enforce it.
 if ( PHP_VERSION_ID < 80200 ) { // @phpstan-ignore smaller.alwaysFalse
 	_doing_it_wrong( __FILE__, 'Pluginverse Multisite Single-Sign-On requires PHP 8.2 or higher.', '0.1.0' );
+
+	return;
+}
+
+function single_site_notice(): void {
+	if ( ! current_user_can( 'activate_plugins' ) ) {
+		return;
+	}
+
+	printf(
+		'<div class="notice notice-warning"><p>%s</p></div>',
+		esc_html__( 'PV Multisite Single-Sign-On requires WordPress Multisite and is inactive on single-site installations.', 'pv-ms-sso' )
+	);
+}
+
+if ( ! is_multisite() ) {
+	add_action( 'admin_notices', '\PV\MsSso\single_site_notice' );
 
 	return;
 }
