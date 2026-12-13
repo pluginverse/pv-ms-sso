@@ -180,7 +180,7 @@ final class SamlSettings {
 
 		if ( ! is_array( $filteredRaw ) ) {
 			_doing_it_wrong(
-				self::SETTINGS_FILTER,
+				'pv_ms_sso/saml_settings',
 				'pv_ms_sso/saml_settings must return an array or null.',
 				'0.4.0'
 			);
@@ -191,7 +191,7 @@ final class SamlSettings {
 		$unknownKeys = array_diff( array_keys( $filteredRaw ), array_keys( self::DEFAULTS ) );
 		if ( [] !== $unknownKeys ) {
 			_doing_it_wrong(
-				self::SETTINGS_FILTER,
+				'pv_ms_sso/saml_settings',
 				esc_html( 'Unknown settings key(s) returned by pv_ms_sso/saml_settings: ' . implode( ', ', array_map( 'strval', $unknownKeys ) ) . '.' ),
 				'0.4.0'
 			);
@@ -201,7 +201,7 @@ final class SamlSettings {
 			if ( array_key_exists( $booleanKey, $filteredRaw )
 				&& ! is_bool( filter_var( $filteredRaw[ $booleanKey ], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE ) ) ) {
 				_doing_it_wrong(
-					self::SETTINGS_FILTER,
+					'pv_ms_sso/saml_settings',
 					esc_html( 'Invalid boolean value for "' . $booleanKey . '" returned by pv_ms_sso/saml_settings; failing closed to false.' ),
 					'0.4.0'
 				);

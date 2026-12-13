@@ -181,7 +181,7 @@ final class KeyStore {
 
 		if ( ! is_string( $filteredKey ) || 1 !== preg_match( self::FILTER_KEY_PATTERN, $filteredKey ) ) {
 			_doing_it_wrong(
-				self::SIGNING_KEY_FILTER,
+				'pv_ms_sso/signing_key',
 				'pv_ms_sso/signing_key must return null or 64 lowercase hexadecimal characters (bin2hex(random_bytes(32))).',
 				'0.4.0'
 			);
