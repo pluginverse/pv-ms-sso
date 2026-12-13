@@ -36,3 +36,8 @@ define( 'WP_TESTS_CONFIG_FILE_PATH', __DIR__ . '/wp-config.php' );
 
 // Start up the WP testing environment.
 require $wpPhpUnitDir . '/includes/bootstrap.php';
+
+// Create the replay table once outside WP_UnitTestCase transactions, mirroring
+// network activation (muplugins_loaded does not trigger activation hooks, and
+// wp-env starts single-site where our is_multisite() guard skips activation).
+\PV\MsSso\JtiTable::createTable();
