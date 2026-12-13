@@ -1,0 +1,89 @@
+.pv-ms-sso {
+	width: 320px;
+	max-width: 100%;
+	margin: 16px auto;
+	padding: 0;
+	box-sizing: border-box;
+}
+
+.pv-ms-sso-separator {
+	position: relative;
+	text-align: center;
+	margin: 8px 0;
+}
+
+.pv-ms-sso-separator::before {
+	content: "";
+	position: absolute;
+	top: 50%;
+	left: 0;
+	width: 100%;
+	border-top: 1px solid #dcdcde;
+}
+
+.pv-ms-sso-separator span {
+	position: relative;
+	background: #f0f0f1;
+	padding: 0 8px;
+	color: #787c82;
+	font-size: 12px;
+}
+
+.pv-ms-sso-buttons {
+	display: grid;
+	gap: 8px;
+}
+
+.pv-ms-sso-button {
+	display: flex !important;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	width: 100%;
+	height: 36px;
+	line-height: 2;
+	padding: 0 16px;
+}
+
+.pv-ms-sso-avatar {
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	flex: none;
+}
+
+.pv-ms-sso-dark .pv-ms-sso-separator {
+	display: flex;
+	align-items: center;
+}
+
+.pv-ms-sso-dark .pv-ms-sso-separator::before,
+.pv-ms-sso-dark .pv-ms-sso-separator::after {
+	content: "";
+	position: static;
+	width: auto;
+	flex: 1;
+	border-top: 1px solid #9dadbb;
+}
+
+.pv-ms-sso-dark .pv-ms-sso-separator span {
+	background: transparent;
+	color: #e2e8f0;
+}
+
+#pv-ms-sso.pv-ms-sso-dark .pv-ms-sso-button {
+	background: #1d2c38;
+	border-color: #9dadbb;
+	color: #f0f6fc;
+}
+
+#pv-ms-sso.pv-ms-sso-dark .pv-ms-sso-button:hover,
+#pv-ms-sso.pv-ms-sso-dark .pv-ms-sso-button:active {
+	background: #2d4355;
+}
+
+#pv-ms-sso.pv-ms-sso-dark .pv-ms-sso-button:focus-visible {
+	outline: 2px solid #9ecbff;
+	outline-offset: 2px;
+	box-shadow: none;
+}

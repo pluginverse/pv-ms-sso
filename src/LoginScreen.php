@@ -9,7 +9,7 @@ use function add_query_arg;
 use function apply_filters;
 use function esc_attr;
 use function esc_html;
-use function esc_html__;
+use function esc_html_e;
 use function esc_url;
 use function esc_url_raw;
 use function explode;
@@ -21,6 +21,7 @@ use function implode;
 use function is_numeric;
 use function is_string;
 use function ltrim;
+use function plugins_url;
 use function rawurldecode;
 use function rawurlencode;
 use function rest_url;
@@ -32,6 +33,8 @@ use function str_ends_with;
 use function strpos;
 use function substr;
 use function switch_to_blog;
+use function wp_enqueue_script;
+use function wp_enqueue_style;
 use function wp_login_url;
 use function wp_unslash;
 
@@ -42,7 +45,10 @@ use function wp_unslash;
  */
 final class LoginScreen {
 
-	public const ERROR_PARAM = 'pv_wpms_sso_error';
+	public const ERROR_PARAM         = 'pv_wpms_sso_error';
+	public const STYLE_HANDLE        = 'pv-ms-sso-login';
+	public const PROBE_SCRIPT_HANDLE = 'pv-ms-sso-login-probe';
+	private const ASSET_VERSION      = '1';
 
 	/**
 	 * Hooked to login_form_login so site_url is filtered only while rendering
@@ -181,9 +187,124 @@ final class LoginScreen {
 		return $baseUrl . '?' . $existingQuery . $separator . $appendedQuery . $fragment;
 	}
 
-	public static function render(): void {
-		if ( ! self::isDefaultLoginForm() ) {
+	public static function enqueueAssets(): void {
+		$visibility = self::visibilityState();
+		if ( ! $visibility['network_sso_available'] && ! $visibility['saml_available'] ) {
 			return;
+		}
+
+		wp_enqueue_style(
+			self::STYLE_HANDLE,
+			plugins_url( 'assets/css/login.css', PLUGIN_FILE ),
+			[],
+			self::ASSET_VERSION
+		);
+
+		if ( $visibility['network_sso_available'] && null === $visibility['session_hint'] ) {
+			wp_enqueue_script(
+				self::PROBE_SCRIPT_HANDLE,
+				plugins_url( 'assets/js/login-probe.js', PLUGIN_FILE ),
+				[],
+				self::ASSET_VERSION,
+				true
+			);
+		}
+	}
+
+	public static function render(): void {
+		$visibility          = self::visibilityState();
+		$networkSsoAvailable = $visibility['network_sso_available'];
+		$samlAvailable       = $visibility['saml_available'];
+		$sessionHint         = $visibility['session_hint'];
+
+		if ( ! $networkSsoAvailable && ! $samlAvailable ) {
+			return;
+		}
+
+		$startUrl      = '';
+		$signedInLabel = '';
+		$buttonLabel   = '';
+
+		if ( $networkSsoAvailable ) {
+			$startUrl = add_query_arg(
+				[
+					ClientFlow::QUERY_PARAM => ClientFlow::ACTION_START,
+					'redirect_to'           => self::currentRedirectTo(),
+				],
+				wp_login_url()
+			);
+
+			$signedInLabel = sprintf(
+				/* translators: %s: user display name. */
+				__( 'Continue as %s', 'pv-ms-sso' ),
+				'%s'
+			);
+
+			if ( null === $sessionHint ) {
+				$network     = get_network( get_current_network_id() );
+				$networkName = null === $network ? '' : (string) $network->site_name;
+				$customLabel = self::customLabel();
+
+				/** Filter the SSO button label; default "Sign in with {network name}". */
+				$buttonLabel = (string) apply_filters(
+					'pv_ms_sso/button_label',
+					'' !== $customLabel
+						? $customLabel
+						: sprintf(
+							/* translators: %s: network name. */
+							__( 'Sign in with %s', 'pv-ms-sso' ),
+							$networkName
+						),
+					$networkName
+				);
+			}
+		}
+
+		/**
+		 * Filter whether the SSO buttons and divider use the dark palette.
+		 *
+		 * @param bool $darkMode Whether to use the dark palette. Default false.
+		 * @param int  $blogId   Current site ID.
+		 */
+		$darkMode = apply_filters( 'pv_ms_sso/dark_mode', false, get_current_blog_id() );
+		?>
+		<div id="pv-ms-sso" class="<?php echo esc_attr( true === $darkMode ? 'pv-ms-sso pv-ms-sso-dark' : 'pv-ms-sso' ); ?>">
+			<div class="pv-ms-sso-separator" role="separator"><span><?php esc_html_e( 'or', 'pv-ms-sso' ); ?></span></div>
+			<div class="pv-ms-sso-buttons">
+				<?php if ( $networkSsoAvailable && null !== $sessionHint ) : ?>
+					<a id="pv-ms-sso-button" class="button pv-ms-sso-button pv-ms-sso-authenticated" href="<?php echo esc_url( $startUrl ); ?>">
+						<?php if ( '' !== $sessionHint['avatar_url'] ) : ?>
+							<img class="pv-ms-sso-avatar" src="<?php echo esc_url( $sessionHint['avatar_url'] ); ?>" alt="" />
+						<?php endif; ?>
+						<span class="pv-ms-sso-label"><?php echo esc_html( sprintf( $signedInLabel, $sessionHint['display_name'] ) ); ?></span>
+					</a>
+				<?php elseif ( $networkSsoAvailable ) : ?>
+					<a id="pv-ms-sso-button" class="button pv-ms-sso-button" href="<?php echo esc_url( $startUrl ); ?>"
+						data-probe-url="<?php echo esc_url( self::sessionProbeUrl() ); ?>"
+						data-signed-in-label="<?php echo esc_attr( $signedInLabel ); ?>">
+						<span class="pv-ms-sso-label"><?php echo esc_html( $buttonLabel ); ?></span>
+					</a>
+				<?php endif; ?>
+				<?php if ( $samlAvailable ) : ?>
+					<a id="pv-ms-sso-saml-button" class="button pv-ms-sso-button pv-ms-sso-saml" href="<?php echo esc_url( SamlFlow::startUrl() ); ?>">
+						<span class="pv-ms-sso-label"><?php echo esc_html( self::samlButtonLabel() ); ?></span>
+					</a>
+				<?php endif; ?>
+			</div>
+		</div>
+		<?php
+	}
+
+	/**
+	 * @return array{network_sso_available: bool, saml_available: bool, session_hint: array{display_name: string, avatar_url: string}|null}
+	 */
+	private static function visibilityState(): array {
+		if ( ! self::isDefaultLoginForm() ) {
+			return [
+				'network_sso_available' => false,
+				'saml_available'        => false,
+				'session_hint'          => null,
+			];
 		}
 
 		// With the session check on (decision 0012) the network button exists
@@ -193,97 +314,11 @@ final class LoginScreen {
 		$networkSsoAvailable = ClientFlow::ssoAvailableForThisSite() && ( ! $sessionCheckEnabled || null !== $sessionHint );
 		$samlAvailable       = SamlFlow::samlButtonAvailableForThisSite();
 
-		if ( ! $networkSsoAvailable && ! $samlAvailable ) {
-			return;
-		}
-
-		$network     = get_network( get_current_network_id() );
-		$networkName = null === $network ? '' : (string) $network->site_name;
-
-		$customLabel = self::customLabel();
-
-		/** Filter the SSO button label; default "Sign in with {network name}". */
-		$buttonLabel = (string) apply_filters(
-			'pv_ms_sso/button_label',
-			'' !== $customLabel
-				? $customLabel
-				: sprintf(
-					/* translators: %s: network name. */
-					__( 'Sign in with %s', 'pv-ms-sso' ),
-					$networkName
-				),
-			$networkName
-		);
-
-		$startUrl = add_query_arg(
-			[
-				ClientFlow::QUERY_PARAM => ClientFlow::ACTION_START,
-				'redirect_to'           => self::currentRedirectTo(),
-			],
-			wp_login_url()
-		);
-
-		$signedInLabel = sprintf(
-			/* translators: %s: user display name. */
-			__( 'Continue as %s', 'pv-ms-sso' ),
-			'%s'
-		);
-
-		if ( ! $networkSsoAvailable ) {
-			$networkButtonHtml = '';
-		} elseif ( null !== $sessionHint ) {
-			$networkButtonHtml = sprintf(
-				'<a id="pv-ms-sso-button" class="button pv-ms-sso-button pv-ms-sso-authenticated" href="%1$s">%2$s
-					<span class="pv-ms-sso-label">%3$s</span>
-				</a>',
-				esc_url( $startUrl ),
-				'' !== $sessionHint['avatar_url'] ? sprintf( '<img class="pv-ms-sso-avatar" src="%s" alt="" />', esc_url( $sessionHint['avatar_url'] ) ) : '',
-				esc_html( sprintf( $signedInLabel, $sessionHint['display_name'] ) )
-			);
-		} else {
-			$networkButtonHtml = sprintf(
-				'<a id="pv-ms-sso-button" class="button pv-ms-sso-button" href="%1$s"
-					data-probe-url="%2$s"
-					data-signed-in-label="%3$s">
-					<span class="pv-ms-sso-label">%4$s</span>
-				</a>',
-				esc_url( $startUrl ),
-				esc_url( self::sessionProbeUrl() ),
-				esc_attr( $signedInLabel ),
-				esc_html( $buttonLabel )
-			);
-		}
-
-		$samlButtonHtml = $samlAvailable ? sprintf(
-			'<a id="pv-ms-sso-saml-button" class="button pv-ms-sso-button pv-ms-sso-saml" href="%1$s">
-				<span class="pv-ms-sso-label">%2$s</span>
-			</a>',
-			esc_url( SamlFlow::startUrl() ),
-			esc_html( self::samlButtonLabel() )
-		) : '';
-
-		/**
-		 * Filter whether the SSO buttons and divider use the dark palette.
-		 *
-		 * @param bool $darkMode Whether to use the dark palette. Default false.
-		 * @param int  $blogId   Current site ID.
-		 */
-		$darkMode = apply_filters( 'pv_ms_sso/dark_mode', false, get_current_blog_id() );
-
-		printf(
-			'<div id="pv-ms-sso" class="%6$s">
-				<div class="pv-ms-sso-separator" role="separator"><span>%1$s</span></div>
-				<div class="pv-ms-sso-buttons">%2$s%3$s</div>
-			</div>
-			<style>%4$s</style>
-			<script>%5$s</script>',
-			esc_html__( 'or', 'pv-ms-sso' ),
-			$networkButtonHtml, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built above from escaped parts.
-			$samlButtonHtml, // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Built above from escaped parts.
-			self::buttonCss(), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Static stylesheet without request data.
-			self::probeScript(), // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Static script without request data.
-			esc_attr( true === $darkMode ? 'pv-ms-sso pv-ms-sso-dark' : 'pv-ms-sso' )
-		);
+		return [
+			'network_sso_available' => $networkSsoAvailable,
+			'saml_available'        => $samlAvailable,
+			'session_hint'          => $sessionHint,
+		];
 	}
 
 	private static function samlButtonLabel(): string {
@@ -403,69 +438,5 @@ final class LoginScreen {
 			),
 			default => null,
 		};
-	}
-
-	private static function buttonCss(): string {
-		return '.pv-ms-sso{width:320px;max-width:100%;margin:16px auto;padding:0;box-sizing:border-box}
-.pv-ms-sso-separator{position:relative;text-align:center;margin:8px 0}
-.pv-ms-sso-separator:before{content:"";position:absolute;top:50%;left:0;width:100%;border-top:1px solid #dcdcde}
-.pv-ms-sso-separator span{position:relative;background:#f0f0f1;padding:0 8px;color:#787c82;font-size:12px}
-.pv-ms-sso-buttons{display:grid;gap:8px}
-.pv-ms-sso-button{display:flex!important;align-items:center;justify-content:center;gap:8px;width:100%;height:36px;line-height:2;padding:0 16px}
-.pv-ms-sso-avatar{width:20px;height:20px;border-radius:50%;flex:none}
-
-.pv-ms-sso-dark .pv-ms-sso-separator {
-	display: flex;
-	align-items: center;
-}
-.pv-ms-sso-dark .pv-ms-sso-separator::before,
-.pv-ms-sso-dark .pv-ms-sso-separator::after {
-	content: "";
-	position: static;
-	width: auto;
-	flex: 1;
-	border-top: 1px solid #9dadbb;
-}
-.pv-ms-sso-dark .pv-ms-sso-separator span {
-	background: transparent;
-	color: #e2e8f0;
-}
-#pv-ms-sso.pv-ms-sso-dark .pv-ms-sso-button {
-	background: #1d2c38;
-	border-color: #9dadbb;
-	color: #f0f6fc;
-}
-#pv-ms-sso.pv-ms-sso-dark .pv-ms-sso-button:hover,
-#pv-ms-sso.pv-ms-sso-dark .pv-ms-sso-button:active {
-	background: #2d4355;
-}
-#pv-ms-sso.pv-ms-sso-dark .pv-ms-sso-button:focus-visible {
-	outline: 2px solid #9ecbff;
-	outline-offset: 2px;
-	box-shadow: none;
-}';
-	}
-
-	private static function probeScript(): string {
-		return '(function(){
-	var button=document.getElementById(\'pv-ms-sso-button\');
-	if(!button||!button.dataset.probeUrl||!window.fetch){return;}
-	fetch(button.dataset.probeUrl,{credentials:\'include\',cache:\'no-store\'})
-		.then(function(response){return response.ok?response.json():null;})
-		.then(function(session){
-			if(!session||!session.authenticated){return;}
-			var label=button.querySelector(\'.pv-ms-sso-label\');
-			if(label){label.textContent=button.dataset.signedInLabel.replace(\'%s\',session.display_name||\'\');}
-			if(session.avatar_url){
-				var avatar=document.createElement(\'img\');
-				avatar.src=session.avatar_url;
-				avatar.alt=\'\';
-				avatar.className=\'pv-ms-sso-avatar\';
-				button.prepend(avatar);
-			}
-			button.classList.add(\'pv-ms-sso-authenticated\');
-		})
-		.catch(function(){/* stay on the default label */});
-})();';
 	}
 }

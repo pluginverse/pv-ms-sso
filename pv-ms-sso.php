@@ -39,6 +39,8 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
+const PLUGIN_FILE = __FILE__;
+
 // composer.json declares the PHP floor, but installs without Composer do not enforce it.
 if ( PHP_VERSION_ID < 80200 ) { // @phpstan-ignore smaller.alwaysFalse
 	_doing_it_wrong( __FILE__, 'Pluginverse Multisite Single-Sign-On requires PHP 8.2 or higher.', '0.1.0' );
@@ -110,6 +112,7 @@ add_action( 'login_init', [ ClientFlow::class, 'handleRequest' ] );
 add_action( 'login_init', [ SamlFlow::class, 'handleRequest' ] );
 add_action( 'login_init', [ SessionCheck::class, 'handleRequest' ], 20 );
 add_action( 'login_form_login', [ LoginScreen::class, 'registerLoginPostUrlFilter' ] );
+add_action( 'login_enqueue_scripts', [ LoginScreen::class, 'enqueueAssets' ] );
 add_action( 'login_footer', [ LoginScreen::class, 'render' ] );
 add_filter( 'login_message', [ LoginScreen::class, 'filterLoginMessage' ] );
 add_action( 'network_admin_menu', [ SettingsPage::class, 'register' ] );

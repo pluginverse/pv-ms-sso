@@ -5,6 +5,7 @@ declare( strict_types=1 );
 namespace PV\MsSso;
 
 use function absint;
+use function add_action;
 use function add_query_arg;
 use function array_key_exists;
 use function check_admin_referer;
@@ -13,7 +14,6 @@ use function esc_attr;
 use function esc_html;
 use function esc_html__;
 use function esc_html_e;
-use function esc_js;
 use function esc_textarea;
 use function esc_url;
 use function esc_url_raw;
@@ -23,6 +23,7 @@ use function get_site_url;
 use function is_string;
 use function is_super_admin;
 use function network_admin_url;
+use function plugins_url;
 use function printf;
 use function rest_url;
 use function restore_current_blog;
@@ -30,6 +31,7 @@ use function sanitize_key;
 use function sanitize_text_field;
 use function sanitize_textarea_field;
 use function switch_to_blog;
+use function wp_enqueue_script;
 use function wp_unslash;
 use WP_Site;
 
@@ -40,22 +42,42 @@ use WP_Site;
  */
 final class SettingsPage {
 
-	public const MENU_SLUG   = 'pv-ms-sso';
-	public const CAPABILITY  = 'manage_network_options';
-	private const NONCE_ACTION = 'pv_wpms_sso_settings';
+	public const MENU_SLUG      = 'pv-ms-sso';
+	public const CAPABILITY     = 'manage_network_options';
+	public const SCRIPT_HANDLE  = 'pv-ms-sso-settings';
+	private const NONCE_ACTION  = 'pv_wpms_sso_settings';
+	private const ASSET_VERSION = '1';
 
 	public static function register(): void {
 		if ( Settings::SOURCE_FILTER === Settings::filterSourceForNetwork( get_current_network_id() ) ) {
 			return;
 		}
 
-		add_submenu_page(
+		$pageHook = add_submenu_page(
 			'settings.php',
 			__( 'Network Single Sign-On', 'pv-ms-sso' ),
 			__( 'SSO', 'pv-ms-sso' ),
 			self::CAPABILITY,
 			self::MENU_SLUG,
 			[ self::class, 'render' ]
+		);
+
+		if ( false !== $pageHook ) {
+			add_action( 'load-' . $pageHook, [ self::class, 'registerAssetsHook' ] );
+		}
+	}
+
+	public static function registerAssetsHook(): void {
+		add_action( 'admin_enqueue_scripts', [ self::class, 'enqueueAssets' ] );
+	}
+
+	public static function enqueueAssets(): void {
+		wp_enqueue_script(
+			self::SCRIPT_HANDLE,
+			plugins_url( 'assets/js/settings-page.js', PLUGIN_FILE ),
+			[],
+			self::ASSET_VERSION,
+			true
 		);
 	}
 
@@ -233,7 +255,7 @@ final class SettingsPage {
 					<p><?php esc_html_e( 'The signing key is configured in wp-config. Rotate it there.', 'pv-ms-sso' ); ?></p>
 				<?php else : ?>
 					<form method="post" action="<?php echo esc_url( $formUrl ); ?>"
-						onsubmit="return confirm('<?php echo esc_js( __( 'Rotate the signing key? Outstanding tickets (at most 60 seconds of them) become invalid.', 'pv-ms-sso' ) ); ?>');">
+						data-pv-ms-sso-confirm="<?php echo esc_attr( __( 'Rotate the signing key? Outstanding tickets (at most 60 seconds of them) become invalid.', 'pv-ms-sso' ) ); ?>">
 						<?php wp_nonce_field( self::NONCE_ACTION ); ?>
 						<input type="hidden" name="action" value="rotate_key" />
 						<?php submit_button( __( 'Rotate key', 'pv-ms-sso' ), 'secondary', 'submit', false ); ?>

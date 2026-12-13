@@ -22,9 +22,15 @@ final class SessionCheckFlowTest extends JourneyFixture {
 			$_GET['redirect_to'],
 			$_GET['loggedout'],
 			$_GET['reauth'],
+			$_GET['action'],
 			$_GET[ LoginScreen::ERROR_PARAM ]
 		);
 		remove_filter( 'site_url', [ LoginScreen::class, 'filterLoginPostUrl' ], 20 );
+		remove_filter( SessionCheck::ENABLED_FILTER, '__return_false' );
+		wp_dequeue_style( LoginScreen::STYLE_HANDLE );
+		wp_deregister_style( LoginScreen::STYLE_HANDLE );
+		wp_dequeue_script( LoginScreen::PROBE_SCRIPT_HANDLE );
+		wp_deregister_script( LoginScreen::PROBE_SCRIPT_HANDLE );
 		parent::tearDown();
 	}
 
@@ -145,6 +151,49 @@ final class SessionCheckFlowTest extends JourneyFixture {
 		self::assertStringContainsString( 'id="pv-ms-sso-button"', $html );
 		self::assertStringContainsString( 'data-probe-url', $html );
 		self::assertStringContainsString( 'client_blog_id=' . $this->sites['Southmountain'], $html );
+		self::assertStringNotContainsString( '<style', $html );
+		self::assertStringNotContainsString( '<script', $html );
+	}
+
+	public function testLoginAssetsEnqueueOnlyWhenButtonsAndProbeActuallyRender(): void {
+		$this->enter( 'Southmountain' );
+
+		// No vouched session and no SAML: enqueue neither style nor script.
+		$_GET[ SessionCheck::RESULT_PARAM ] = SessionCheck::RESULT_NONE;
+		LoginScreen::enqueueAssets();
+		self::assertFalse( wp_style_is( LoginScreen::STYLE_HANDLE, 'enqueued' ) );
+		self::assertFalse( wp_script_is( LoginScreen::PROBE_SCRIPT_HANDLE, 'enqueued' ) );
+
+		// Vouched session hint: enqueue style only (button is already personalized, no probe needed).
+		$token = SessionCheck::storeHint( new Ticket(
+			issuerBlogId: $this->sites['Hub'], audienceBlogId: $this->sites['Southmountain'], userId: $this->users['Alex'],
+			userLogin: 'alex', userEmail: 'alex@example.test', displayName: 'Alex Rivera',
+			avatarUrl: '', state: 'check-state', ticketId: 'jti-assets', issuedAt: time(), expiresAt: time() + 60,
+		) );
+		$_GET[ SessionCheck::RESULT_PARAM ] = $token;
+		LoginScreen::enqueueAssets();
+		self::assertTrue( wp_style_is( LoginScreen::STYLE_HANDLE, 'enqueued' ) );
+		self::assertFalse( wp_script_is( LoginScreen::PROBE_SCRIPT_HANDLE, 'enqueued' ) );
+
+		$hintHtml = $this->renderedLoginScreen( $token );
+		self::assertStringNotContainsString( '<style', $hintHtml );
+		self::assertStringNotContainsString( '<script', $hintHtml );
+
+		// Session check disabled: enqueue both style and probe script.
+		wp_dequeue_style( LoginScreen::STYLE_HANDLE );
+		unset( $_GET[ SessionCheck::RESULT_PARAM ] );
+		add_filter( SessionCheck::ENABLED_FILTER, '__return_false' );
+		LoginScreen::enqueueAssets();
+		self::assertTrue( wp_style_is( LoginScreen::STYLE_HANDLE, 'enqueued' ) );
+		self::assertTrue( wp_script_is( LoginScreen::PROBE_SCRIPT_HANDLE, 'enqueued' ) );
+
+		// Non-default wp-login action (e.g. lostpassword): enqueue neither.
+		wp_dequeue_style( LoginScreen::STYLE_HANDLE );
+		wp_dequeue_script( LoginScreen::PROBE_SCRIPT_HANDLE );
+		$_GET['action'] = 'lostpassword';
+		LoginScreen::enqueueAssets();
+		self::assertFalse( wp_style_is( LoginScreen::STYLE_HANDLE, 'enqueued' ) );
+		self::assertFalse( wp_script_is( LoginScreen::PROBE_SCRIPT_HANDLE, 'enqueued' ) );
 	}
 
 	public function testLoginPostUrlPreservesSsoStateAndRedirectToAcrossOtherPluginQueryStrings(): void {

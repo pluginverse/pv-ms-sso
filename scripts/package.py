@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SLUG = 'pv-ms-sso'
 VERSION = re.compile(r'(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\Z')
 TOP_LEVEL_FILES = (SLUG + '.php', 'uninstall.php', 'readme.txt', 'LICENSE.txt', 'README.md', 'CHANGELOG.md', 'composer.json')
-DIRECTORIES = ('src', 'vendor')
+DIRECTORIES = ('src', 'vendor', 'assets/css', 'assets/js')
 # Keep this list in sync with the WordPress.org Plugin Directory upload handler.
 WORDPRESS_ORG_BLOCKED_SUFFIXES = {'.phar', '.sh', '.zip', '.gz', '.tgz', '.rar', '.tar', '.7z'}
 
@@ -44,6 +44,8 @@ def files_and_version(root, tag=None):
     vendor_build_script = root / 'vendor' / 'paragonie' / 'random_compat' / 'build-phar.sh'
     for name in DIRECTORIES:
         directory = root / name
+        if not directory.is_dir():
+            raise ValueError(f'Required release directory is missing: {name}')
         files.extend(
             path for path in directory.rglob('*')
             if path.is_file()

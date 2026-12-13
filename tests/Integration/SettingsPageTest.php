@@ -13,14 +13,20 @@ use WP_UnitTestCase;
 use function add_filter;
 use function add_role;
 use function delete_blog_option;
+use function do_action;
 use function get_blog_option;
 use function get_current_network_id;
+use function has_action;
 use function ob_get_clean;
 use function ob_start;
+use function remove_action;
 use function remove_filter;
 use function restore_current_blog;
 use function switch_to_blog;
 use function wp_create_nonce;
+use function wp_dequeue_script;
+use function wp_deregister_script;
+use function wp_script_is;
 use function wp_set_current_user;
 
 /**
@@ -86,6 +92,10 @@ final class SettingsPageTest extends WP_UnitTestCase {
 		revoke_super_admin( $this->superAdminUserId );
 		wp_delete_site( $this->identityBlogId );
 
+		remove_action( 'admin_enqueue_scripts', [ SettingsPage::class, 'enqueueAssets' ] );
+		wp_dequeue_script( SettingsPage::SCRIPT_HANDLE );
+		wp_deregister_script( SettingsPage::SCRIPT_HANDLE );
+
 		parent::tearDown();
 	}
 
@@ -148,6 +158,42 @@ final class SettingsPageTest extends WP_UnitTestCase {
 		// No registered role is preselected, so saving cannot pick one by accident.
 		self::assertStringContainsString( self::ROLE_PLACEHOLDER, $html );
 		self::assertDoesNotMatchRegularExpression( '/<option value="[^"]+"\s+selected/', $this->roleSelectHtml( $html ) );
+	}
+
+	public function testRotateKeyConfirmationUsesDataAttributeAndEnqueuedScript(): void {
+		global $submenu, $_registered_pages, $admin_page_hooks;
+
+		$html = $this->renderSettingsPage();
+		self::assertStringContainsString( 'data-pv-ms-sso-confirm="', $html );
+		self::assertStringNotContainsString( 'onsubmit=', $html );
+
+		$originalSubmenu         = $submenu;
+		$originalRegisteredPages = $_registered_pages;
+		$originalAdminPageHooks  = $admin_page_hooks;
+		$expectedHook            = 'settings_page_' . SettingsPage::MENU_SLUG;
+
+		try {
+			$submenu                             = [];
+			$_registered_pages                   = [];
+			$admin_page_hooks['settings.php']    = 'settings';
+
+			SettingsPage::register();
+
+			// Asset enqueue callback is not attached until the SSO screen itself loads.
+			self::assertFalse( has_action( 'admin_enqueue_scripts', [ SettingsPage::class, 'enqueueAssets' ] ) );
+			self::assertNotFalse( has_action( 'load-' . $expectedHook, [ SettingsPage::class, 'registerAssetsHook' ] ) );
+
+			do_action( 'load-' . $expectedHook );
+			self::assertNotFalse( has_action( 'admin_enqueue_scripts', [ SettingsPage::class, 'enqueueAssets' ] ) );
+
+			SettingsPage::enqueueAssets();
+			self::assertTrue( wp_script_is( SettingsPage::SCRIPT_HANDLE, 'enqueued' ) );
+		} finally {
+			remove_action( 'load-' . $expectedHook, [ SettingsPage::class, 'registerAssetsHook' ] );
+			$submenu          = $originalSubmenu;
+			$_registered_pages = $originalRegisteredPages;
+			$admin_page_hooks = $originalAdminPageHooks;
+		}
 	}
 
 	public function testDoesNotWarnAboutAnUnregisteredRoleWhileProvisioningIsOff(): void {

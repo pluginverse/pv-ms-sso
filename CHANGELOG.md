@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Add short-circuit configuration filters (`pv_ms_sso/settings`, `pv_ms_sso/saml_settings`, and `pv_ms_sso/signing_key`) so enterprise installs can configure SSO and load vault-backed signing keys from code with zero database reads. Invalid non-null returns fail closed with zero database access, boolean fields parse environment strings such as `'false'`/`'no'`/`'off'` safely, and unknown filtered keys emit `_doing_it_wrong()`. When `pv_ms_sso/settings` filters a network, **Network Admin → Settings → SSO** is hidden automatically; when only SAML settings or the signing key are filtered, only the corresponding form is replaced with a read-only notice and POST writes are refused.
 - Report explicit configuration sources (`from filter`, `from wp-config constant`, `from database`, or `invalid filter — failing closed`), actionable warnings, and SAML SP metadata/ACS URLs in `wp pv-ms-sso status`.
 
+### Changed
+
+- Enqueue login button styles (`assets/css/login.css`), login session-probe JS (`assets/js/login-probe.js`), and settings-page key-rotation confirmation JS (`assets/js/settings-page.js`) through WordPress's script and style queues instead of inline `<style>`, `<script>`, and `onsubmit` markup.
+
 ### Fixed
 
 - Accept only roles registered on the identity site as the SAML provisioning role. The settings screen lists that site's roles and refuses any other value, and a sign-in creates no account when the stored role is no longer registered.
