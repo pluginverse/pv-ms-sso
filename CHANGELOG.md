@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
 ### Added
 
 - Add short-circuit configuration filters (`pv_ms_sso/settings`, `pv_ms_sso/saml_settings`, and `pv_ms_sso/signing_key`) so enterprise installs can configure SSO and load vault-backed signing keys from code with zero database reads. Invalid non-null returns fail closed with zero database access, boolean fields parse environment strings such as `'false'`/`'no'`/`'off'` safely, and unknown filtered keys emit `_doing_it_wrong()`. When `pv_ms_sso/settings` filters a network, **Network Admin → Settings → SSO** is hidden automatically; when only SAML settings or the signing key are filtered, only the corresponding form is replaced with a read-only notice and POST writes are refused.

@@ -3,7 +3,7 @@ Tags: multisite, sso, single sign-on, saml, login
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 0.3.1
+Stable tag: 0.4.0
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -82,6 +82,26 @@ Yes. In the plugin that styles your login page or in a must-use plugin, add `add
 3. External single sign-on (SAML) settings.
 
 == Changelog ==
+
+= 0.4.0 =
+Added:
+
+* Add short-circuit configuration filters (`pv_ms_sso/settings`, `pv_ms_sso/saml_settings`, and `pv_ms_sso/signing_key`) so enterprise installs can configure SSO and load vault-backed signing keys from code with zero database reads. Invalid non-null returns fail closed with zero database access, boolean fields parse environment strings such as `'false'`/`'no'`/`'off'` safely, and unknown filtered keys emit `_doing_it_wrong()`. When `pv_ms_sso/settings` filters a network, **Network Admin → Settings → SSO** is hidden automatically; when only SAML settings or the signing key are filtered, only the corresponding form is replaced with a read-only notice and POST writes are refused.
+* Report explicit configuration sources (`from filter`, `from wp-config constant`, `from database`, or `invalid filter — failing closed`), actionable warnings, and SAML SP metadata/ACS URLs in `wp pv-ms-sso status`.
+
+Changed:
+
+* Enqueue login button styles (`assets/css/login.css`), login session-probe JS (`assets/js/login-probe.js`), and settings-page key-rotation confirmation JS (`assets/js/settings-page.js`) through WordPress's script and style queues instead of inline `<style>`, `<script>`, and `onsubmit` markup.
+* Strip non-runtime build scripts, example configs, standalone loaders, and test configs from the packaged `vendor/` directory, document optional external SAML IdP communication in `readme.txt`, and fix the WordPress.org review notes link.
+
+Fixed:
+
+* Bind SAML `AuthnRequest` flows to the initiating browser with an HMAC-SHA256 signed `HttpOnly` cookie (`pv_wpms_sso_saml_req`, `SameSite=None; Secure` over HTTPS), closing SAML login CSRF on both identity-site and client-site starts, and enforce `Settings::isEnabled()` on identity-site SAML start and ACS requests.
+* Eliminate all anonymous transient writes across `SamlProvider`, `StateStore`, and `LocalSessionBridge` using purpose-separated HMAC-SHA256 signed `HttpOnly` cookies and a 60-second source-signed `bridge_start` initiation token (also closing unauthenticated `bridge_start` user/site enumeration).
+* Guard activation, runtime, and WP-CLI hooks with `is_multisite()`, showing an admin warning notice on single-site installations instead of calling multisite-only APIs.
+* Enforce super-admin membership on the target identity site's network for cross-network SAML edits and signing-key rotations (both UI and POST), and require an explicit known `action` value on settings POST requests.
+* Send `Cache-Control: no-store` and `Referrer-Policy: no-referrer` on all `/authorize` redirect responses.
+* Accept only roles registered on the identity site as the SAML provisioning role. The settings screen lists that site's roles and refuses any other value, and a sign-in creates no account when the stored role is no longer registered.
 
 = 0.3.1 =
 Changed:
