@@ -27,10 +27,49 @@ final class TicketSigner {
 	private const CLOCK_SKEW_SECONDS = 90;
 
 	public static function issue( Ticket $ticket, string $signingKey ): string {
-		$payload   = self::base64UrlEncode( json_encode( $ticket->toClaims(), JSON_THROW_ON_ERROR ) );
-		$signature = self::base64UrlEncode( hash_hmac( 'sha256', $payload, $signingKey, true ) );
+		return self::signPayload( $ticket->toClaims(), $signingKey );
+	}
 
-		return $payload . '.' . $signature;
+	/**
+	 * Sign an arbitrary JSON-serializable payload with HMAC-SHA256.
+	 *
+	 * @param array<string, mixed> $payload
+	 */
+	public static function signPayload( array $payload, string $signingKey ): string {
+		$encodedPayload = self::base64UrlEncode( json_encode( $payload, JSON_THROW_ON_ERROR ) );
+		$signature      = self::base64UrlEncode( hash_hmac( 'sha256', $encodedPayload, $signingKey, true ) );
+
+		return $encodedPayload . '.' . $signature;
+	}
+
+	/**
+	 * Verify a token produced by signPayload() and decode its JSON object.
+	 *
+	 * @return array<string, mixed>|null null when malformed or signature does not match
+	 */
+	public static function verifyPayload( string $token, string $signingKey ): ?array {
+		$tokenParts = explode( '.', $token );
+		if ( 2 !== count( $tokenParts ) ) {
+			return null;
+		}
+
+		[ $payloadPart, $signaturePart ] = $tokenParts;
+		if ( '' === $payloadPart || '' === $signaturePart ) {
+			return null;
+		}
+
+		$expectedSignature = hash_hmac( 'sha256', $payloadPart, $signingKey, true );
+		if ( ! hash_equals( $expectedSignature, self::base64UrlDecode( $signaturePart ) ) ) {
+			return null;
+		}
+
+		$decoded = json_decode( self::base64UrlDecode( $payloadPart ), true );
+		if ( ! is_array( $decoded ) ) {
+			return null;
+		}
+
+		/** @var array<string, mixed> $decoded */
+		return $decoded;
 	}
 
 	/**

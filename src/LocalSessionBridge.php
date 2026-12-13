@@ -7,13 +7,24 @@ namespace PV\MsSso;
 use WP_Error;
 use WP_User;
 
-/** Proves a completed source login to the hub; never grants site membership. */
+/**
+ * Proves a completed source login to the hub; never grants site membership.
+ *
+ * Decision 0019: zero anonymous transient writes. The source site signs a
+ * 60-second HMAC `init` token in login_redirect; bridge_start verifies that
+ * token before any user/site lookup, then stores the transaction in an
+ * HMAC-signed HttpOnly cookie and passes it as `challenge` to bridge_prove.
+ * Replay closure is enforced atomically in JtiTable upon completion.
+ */
 final class LocalSessionBridge {
 
-	public const TRANSIENT_PREFIX = 'pv_wpms_sso_bridge_';
-	public const STATE_COOKIE = 'pv_wpms_sso_bridge_state';
+	public const STATE_COOKIE    = 'pv_wpms_sso_bridge_state';
 	public const HAND_OFF_FILTER = 'pv_ms_sso/hand_off_local_login';
-	private const LIFETIME_SECONDS = 600;
+
+	private const INIT_TTL_SECONDS    = 60;
+	private const LIFETIME_SECONDS    = 600;
+	private const CLOCK_SKEW_SECONDS  = 90;
+	private const MAX_RETURN_LENGTH   = 1500;
 
 	/**
 	 * Filter: login_redirect. Arguments stay untyped: other plugins filter the
@@ -29,22 +40,46 @@ final class LocalSessionBridge {
 			return $redirectTo;
 		}
 		$sourceBlogId = get_current_blog_id();
-		$returnTo = self::landingAfterLogin( $redirectTo, $user );
-		if ( ! RedirectGuard::destinationAllowed( $returnTo, get_site_url( $sourceBlogId ) ) ) {
+		$returnTo     = self::landingAfterLogin( $redirectTo, $user );
+		if ( strlen( $returnTo ) > self::MAX_RETURN_LENGTH
+			|| ! RedirectGuard::destinationAllowed( $returnTo, get_site_url( $sourceBlogId ) ) ) {
 			return $redirectTo;
 		}
 		$hubBlogId = ClientFlow::idpBlogIdForThisSite();
 		if ( ! self::userMayHandOff( $user, $sourceBlogId, get_current_network_id(), $hubBlogId ) ) {
 			return $redirectTo;
 		}
-		$url = self::loginUrl( $hubBlogId, [
-			'pv_wpms_sso' => 'bridge_start',
-			'source_blog_id' => $sourceBlogId,
-			'user_id' => $user->ID,
-			'return_to' => rawurlencode( $returnTo ),
-		] );
+		$url = self::loginUrl(
+			$hubBlogId,
+			[
+				'pv_wpms_sso' => 'bridge_start',
+				'init'        => self::issueInitToken( $sourceBlogId, $hubBlogId, $user->ID, $returnTo ),
+			]
+		);
 		RedirectGuard::allowSiteRedirect( $url, $hubBlogId );
+
 		return $url;
+	}
+
+	/**
+	 * Mint a short-lived (60s) HMAC-signed initiation token on the source site
+	 * after a completed login, so bridge_start can authenticate the hand-off
+	 * before looking up any user or site.
+	 */
+	public static function issueInitToken( int $sourceBlogId, int $hubBlogId, int $userId, string $returnTo, ?int $now = null ): string {
+		$issuedAt = $now ?? time();
+
+		return TicketSigner::signPayload(
+			[
+				'src' => $sourceBlogId,
+				'hub' => $hubBlogId,
+				'uid' => $userId,
+				'ret' => $returnTo,
+				'iat' => $issuedAt,
+				'exp' => $issuedAt + self::INIT_TTL_SECONDS,
+			],
+			self::initKey( $hubBlogId )
+		);
 	}
 
 	/**
@@ -70,13 +105,14 @@ final class LocalSessionBridge {
 		}
 		$networkIds = get_networks( [ 'fields' => 'ids' ] );
 		foreach ( is_array( $networkIds ) ? $networkIds : [] as $networkId ) {
-			$networkId = (int) $networkId;
+			$networkId        = (int) $networkId;
 			$superAdminLogins = get_network_option( $networkId, 'site_admins', [] );
 			if ( is_array( $superAdminLogins ) && in_array( $user->user_login, $superAdminLogins, true )
 				&& Settings::isEnabled( $networkId ) && Settings::resolveIdpBlogId( $networkId ) === $hubBlogId ) {
 				return true;
 			}
 		}
+
 		return false;
 	}
 
@@ -96,85 +132,172 @@ final class LocalSessionBridge {
 		if ( ! $user->has_cap( 'read' ) ) {
 			return get_dashboard_url( $user->ID );
 		}
+
 		return $user->has_cap( 'edit_posts' ) ? admin_url() : admin_url( 'profile.php' );
 	}
 
-	/** @return array{state:string,expires_at:int,redirect_to:string}|WP_Error */
-	public static function begin( int $sourceBlogId, int $expectedUserId, string $returnTo ): array|WP_Error {
-		$hubBlogId = get_current_blog_id();
+	/**
+	 * Verify the source-signed init token first (before any user/site lookup)
+	 * and create the HMAC-signed browser transaction token with zero transient
+	 * writes.
+	 *
+	 * @return array{state: string, cookie_value: string, challenge: string, source_blog_id: int, expires_at: int, redirect_to: string}|WP_Error
+	 */
+	public static function beginFromInitToken( string $initToken, ?int $now = null ): array|WP_Error {
+		$hubBlogId   = get_current_blog_id();
+		$currentTime = $now ?? time();
+
+		$payload = TicketSigner::verifyPayload( $initToken, self::initKey( $hubBlogId ) );
+		if ( null === $payload ) {
+			return self::error();
+		}
+
+		$sourceBlogId   = $payload['src'] ?? null;
+		$tokenHubBlogId = $payload['hub'] ?? null;
+		$expectedUserId = $payload['uid'] ?? null;
+		$returnTo       = $payload['ret'] ?? null;
+		$issuedAt       = $payload['iat'] ?? null;
+		$expiresAt      = $payload['exp'] ?? null;
+
+		if ( ! is_int( $sourceBlogId ) || $sourceBlogId <= 0
+			|| ! is_int( $tokenHubBlogId ) || $tokenHubBlogId !== $hubBlogId
+			|| ! is_int( $expectedUserId ) || $expectedUserId <= 0
+			|| ! is_string( $returnTo ) || strlen( $returnTo ) > self::MAX_RETURN_LENGTH
+			|| ! is_int( $issuedAt ) || ! is_int( $expiresAt ) ) {
+			return self::error();
+		}
+
+		if ( $issuedAt > $currentTime + self::CLOCK_SKEW_SECONDS
+			|| $expiresAt < $currentTime
+			|| $expiresAt < $issuedAt
+			|| $expiresAt > $issuedAt + self::INIT_TTL_SECONDS ) {
+			return self::error();
+		}
+
 		$sourceNetworkId = TrustPolicy::trustedClientNetworkId( $sourceBlogId );
-		$user = get_userdata( $expectedUserId );
+		$user            = get_userdata( $expectedUserId );
 		if ( $sourceBlogId === $hubBlogId || 0 === $sourceNetworkId || ! $user instanceof WP_User
 			|| ! self::userMayHandOff( $user, $sourceBlogId, $sourceNetworkId, $hubBlogId )
 			|| ! RedirectGuard::destinationAllowed( $returnTo, get_site_url( $sourceBlogId ) ) ) {
 			return self::error();
 		}
-		$state = bin2hex( random_bytes( 32 ) );
-		$expiresAt = time() + self::LIFETIME_SECONDS;
-		$returnTo = '' === $returnTo ? get_site_url( $sourceBlogId ) . '/wp-admin/' : $returnTo;
+
 		$sourceUrl = get_site_url( $sourceBlogId );
+		$returnTo  = '' === $returnTo ? $sourceUrl . '/wp-admin/' : $returnTo;
 		if ( str_starts_with( $returnTo, '/' ) ) {
-			$port = wp_parse_url( $sourceUrl, PHP_URL_PORT );
+			$port     = wp_parse_url( $sourceUrl, PHP_URL_PORT );
 			$returnTo = wp_parse_url( $sourceUrl, PHP_URL_SCHEME ) . '://' . wp_parse_url( $sourceUrl, PHP_URL_HOST )
 				. ( null !== $port ? ':' . $port : '' ) . $returnTo;
 		} elseif ( ! RedirectGuard::urlMatchesSiteHost( $returnTo, $sourceUrl ) ) {
 			return self::error();
 		}
-		set_transient( self::stateKey( $state ), [
+
+		$state            = bin2hex( random_bytes( 32 ) );
+		$txExpiresAt      = $currentTime + self::LIFETIME_SECONDS;
+		$transactionToken = TicketSigner::signPayload(
+			[
+				's'   => $state,
+				'src' => $sourceBlogId,
+				'hub' => $hubBlogId,
+				'uid' => $expectedUserId,
+				'ret' => $returnTo,
+				'e'   => $txExpiresAt,
+			],
+			self::stateSigningKey( $hubBlogId )
+		);
+
+		return [
+			'state'          => $state,
+			'cookie_value'   => $transactionToken,
+			'challenge'      => $transactionToken,
 			'source_blog_id' => $sourceBlogId,
-			'user_id' => $expectedUserId,
-			'return_to' => $returnTo,
-			'expires_at' => $expiresAt,
-		], self::LIFETIME_SECONDS );
-		return [ 'state' => $state, 'expires_at' => $expiresAt, 'redirect_to' => self::loginUrl( $sourceBlogId, [
-			'pv_wpms_sso' => 'bridge_prove', 'hub_blog_id' => $hubBlogId, 'state' => $state,
-		] ) ];
+			'expires_at'     => $txExpiresAt,
+			'redirect_to'    => self::loginUrl(
+				$sourceBlogId,
+				[
+					'pv_wpms_sso' => 'bridge_prove',
+					'hub_blog_id' => $hubBlogId,
+					'challenge'   => $transactionToken,
+				]
+			),
+		];
 	}
 
-	/** @return string|WP_Error signed proof; requires a real post-login browser cookie */
-	public static function prove( int $hubBlogId, string $state ): string|WP_Error {
+	/**
+	 * Prove the source site's current browser session for the signed challenge.
+	 * Requires a real post-login logged_in cookie matching the expected user.
+	 *
+	 * @return array{state: string, proof: string}|WP_Error
+	 */
+	public static function prove( int $hubBlogId, string $challenge, ?int $now = null ): array|WP_Error {
 		$sourceBlogId = get_current_blog_id();
 		if ( ! Settings::isEnabled() || $hubBlogId !== ClientFlow::idpBlogIdForThisSite() || $sourceBlogId === $hubBlogId ) {
 			return self::error();
 		}
-		switch_to_blog( $hubBlogId );
-		$transaction = self::transaction( $state );
-		restore_current_blog();
+
+		$currentTime = $now ?? time();
+		$transaction = self::verifyTransactionToken( $challenge, $hubBlogId, $currentTime );
 		$cookieUserId = wp_validate_auth_cookie( '', 'logged_in' );
 		if ( null === $transaction || $transaction['source_blog_id'] !== $sourceBlogId || ! $cookieUserId
 			|| $transaction['user_id'] !== $cookieUserId || get_current_user_id() !== $cookieUserId ) {
 			return self::error();
 		}
+
 		$user = get_userdata( $cookieUserId );
 		if ( ! $user instanceof WP_User || ! self::userMayHandOff( $user, $sourceBlogId, get_current_network_id(), $hubBlogId ) ) {
 			return self::error();
 		}
-		$issuedAt = time();
+
 		$ticket = new Ticket(
-			issuerBlogId: $sourceBlogId, audienceBlogId: $hubBlogId, userId: $user->ID,
-			userLogin: $user->user_login, userEmail: $user->user_email, displayName: $user->display_name,
-			avatarUrl: '', state: $state, ticketId: bin2hex( random_bytes( 16 ) ),
-			issuedAt: $issuedAt, expiresAt: $issuedAt + TicketSigner::TICKET_TTL_SECONDS,
+			issuerBlogId: $sourceBlogId,
+			audienceBlogId: $hubBlogId,
+			userId: $user->ID,
+			userLogin: $user->user_login,
+			userEmail: $user->user_email,
+			displayName: $user->display_name,
+			avatarUrl: '',
+			state: $transaction['state'],
+			ticketId: bin2hex( random_bytes( 16 ) ),
+			issuedAt: $currentTime,
+			expiresAt: $currentTime + TicketSigner::TICKET_TTL_SECONDS,
 		);
-		return TicketSigner::issue( $ticket, self::proofKey( $hubBlogId ) );
+
+		return [
+			'state' => $transaction['state'],
+			'proof' => TicketSigner::issue( $ticket, self::proofKey( $hubBlogId ) ),
+		];
 	}
 
-	/** @return array{user_id:int,redirect_to:string}|WP_Error */
-	public static function complete( string $state, string $cookieState, string $proof ): array|WP_Error {
-		if ( '' === $state || ! hash_equals( $state, $cookieState ) ) {
+	/**
+	 * Complete the hand-off on the hub: verify the signed HttpOnly state cookie,
+	 * query state, source-signed proof, eligibility, hub account conflict, and
+	 * atomic single-use JTI claim.
+	 *
+	 * @return array{user_id: int, source_blog_id: int, redirect_to: string}|WP_Error
+	 */
+	public static function complete( string $state, string $cookieToken, string $proof, ?int $now = null ): array|WP_Error {
+		if ( '' === $state || 1 !== preg_match( '/^[a-f0-9]{64}$/D', $state ) || '' === $cookieToken ) {
 			return self::error();
 		}
-		$transaction = self::transaction( $state );
-		$sourceNetworkId = null === $transaction ? 0 : TrustPolicy::trustedClientNetworkId( $transaction['source_blog_id'] );
-		if ( null === $transaction || 0 === $sourceNetworkId ) {
+
+		$hubBlogId   = get_current_blog_id();
+		$currentTime = $now ?? time();
+		$transaction = self::verifyTransactionToken( $cookieToken, $hubBlogId, $currentTime );
+		if ( null === $transaction || ! hash_equals( $transaction['state'], $state ) ) {
 			return self::error();
 		}
-		$hubBlogId = get_current_blog_id();
+
+		$sourceNetworkId = TrustPolicy::trustedClientNetworkId( $transaction['source_blog_id'] );
+		if ( 0 === $sourceNetworkId ) {
+			return self::error();
+		}
+
 		try {
-			$ticket = TicketSigner::verify( $proof, self::proofKey( $hubBlogId ), time() );
+			$ticket = TicketSigner::verify( $proof, self::proofKey( $hubBlogId ), $currentTime );
 		} catch ( InvalidTicketException | \JsonException $exception ) {
 			return self::error();
 		}
+
 		$user = get_userdata( $ticket->userId );
 		if ( $ticket->issuerBlogId !== $transaction['source_blog_id'] || $ticket->audienceBlogId !== $hubBlogId
 			|| $ticket->userId !== $transaction['user_id'] || ! hash_equals( $state, $ticket->state )
@@ -183,17 +306,23 @@ final class LocalSessionBridge {
 			|| ! RedirectGuard::destinationAllowed( $transaction['return_to'], get_site_url( $transaction['source_blog_id'] ) ) ) {
 			return self::error();
 		}
+
 		$hubUserId = get_current_user_id();
 		if ( 0 !== $hubUserId && $hubUserId !== $ticket->userId ) {
 			return new WP_Error( 'bridge_account_conflict', __( 'A different account is signed into the identity site. Sign out there before trying SSO again. Your local sign-in is still active.', 'pv-ms-sso' ) );
 		}
+
 		// Claim the transaction atomically, not just the proof: concurrent proofs for
 		// the same browser transaction must not both establish sessions.
 		if ( ! JtiTable::claimTicketId( 'local-session:' . $state, $transaction['expires_at'] ) ) {
 			return self::error();
 		}
-		delete_transient( self::stateKey( $state ) );
-		return [ 'user_id' => $ticket->userId, 'redirect_to' => $transaction['return_to'] ];
+
+		return [
+			'user_id'        => $ticket->userId,
+			'source_blog_id' => $transaction['source_blog_id'],
+			'redirect_to'    => $transaction['return_to'],
+		];
 	}
 
 	public static function handleRequest(): void {
@@ -204,58 +333,93 @@ final class LocalSessionBridge {
 		nocache_headers();
 		header( 'Referrer-Policy: no-referrer' );
 		if ( 'bridge_start' === $action ) {
-			$sourceBlogId = (int) self::queryText( 'source_blog_id' );
-			$result = self::begin( $sourceBlogId, (int) self::queryText( 'user_id' ), self::queryUrl( 'return_to' ) );
+			$result = self::beginFromInitToken( self::queryText( 'init' ) );
 			if ( ! is_wp_error( $result ) ) {
-				self::stateCookie( $result['state'], $result['expires_at'] );
-				self::redirect( $result['redirect_to'], $sourceBlogId );
+				self::stateCookie( $result['cookie_value'], $result['expires_at'] );
+				self::redirect( $result['redirect_to'], $result['source_blog_id'] );
 			}
 		} elseif ( 'bridge_prove' === $action ) {
 			$hubBlogId = (int) self::queryText( 'hub_blog_id' );
-			$state = self::queryText( 'state' );
-			$result = self::prove( $hubBlogId, $state );
+			$result    = self::prove( $hubBlogId, self::queryText( 'challenge' ) );
 			if ( ! is_wp_error( $result ) ) {
-				self::redirect( self::loginUrl( $hubBlogId, [ 'pv_wpms_sso' => 'bridge_complete', 'state' => $state, 'proof' => $result ] ), $hubBlogId );
+				self::redirect(
+					self::loginUrl(
+						$hubBlogId,
+						[
+							'pv_wpms_sso' => 'bridge_complete',
+							'state'       => $result['state'],
+							'proof'       => $result['proof'],
+						]
+					),
+					$hubBlogId
+				);
 			}
 		} else {
 			$cookie = isset( $_COOKIE[ self::STATE_COOKIE ] ) && is_string( $_COOKIE[ self::STATE_COOKIE ] )
 				? sanitize_text_field( wp_unslash( $_COOKIE[ self::STATE_COOKIE ] ) )
 				: '';
-			$state = self::queryText( 'state' );
-			$transaction = self::transaction( $state );
-			$result = self::complete( $state, $cookie, self::queryText( 'proof' ) );
-			if ( ! is_wp_error( $result ) && null !== $transaction ) {
+			$result = self::complete( self::queryText( 'state' ), $cookie, self::queryText( 'proof' ) );
+			if ( ! is_wp_error( $result ) ) {
 				self::stateCookie( '', time() - 3600 );
 				wp_set_current_user( $result['user_id'] );
 				wp_set_auth_cookie( $result['user_id'], true, is_ssl() );
-				self::redirect( $result['redirect_to'], $transaction['source_blog_id'] );
+				self::redirect( $result['redirect_to'], $result['source_blog_id'] );
 			}
 		}
-		$error = is_wp_error( $result ) ? $result : self::error();
-		wp_die( esc_html( $error->get_error_message() ), esc_html__( 'Single sign-on setup failed', 'pv-ms-sso' ), [ 'response' => 403 ] );
+		wp_die( esc_html( $result->get_error_message() ), esc_html__( 'Single sign-on setup failed', 'pv-ms-sso' ), [ 'response' => 403 ] );
 	}
 
-	/** @param array<string,int|string> $arguments */
+	/** @param array<string, int|string> $arguments */
 	private static function loginUrl( int $blogId, array $arguments ): string {
 		return add_query_arg( $arguments, get_site_url( $blogId ) . '/wp-login.php' );
 	}
 
-	/** @return array{source_blog_id:int,user_id:int,return_to:string,expires_at:int}|null */
-	private static function transaction( string $state ): ?array {
-		if ( 1 !== preg_match( '/^[a-f0-9]{64}$/D', $state ) ) {
+	/** @return array{state: string, source_blog_id: int, user_id: int, return_to: string, expires_at: int}|null */
+	private static function verifyTransactionToken( string $token, int $expectedHubBlogId, int $now ): ?array {
+		if ( '' === $token ) {
 			return null;
 		}
-		$stored = get_transient( self::stateKey( $state ) );
-		if ( ! is_array( $stored ) || ! isset( $stored['source_blog_id'], $stored['user_id'], $stored['return_to'], $stored['expires_at'] )
-			|| ! is_int( $stored['source_blog_id'] ) || ! is_int( $stored['user_id'] ) || ! is_string( $stored['return_to'] )
-			|| ! is_int( $stored['expires_at'] ) || $stored['expires_at'] <= time() ) {
+
+		$payload = TicketSigner::verifyPayload( $token, self::stateSigningKey( $expectedHubBlogId ) );
+		if ( null === $payload ) {
 			return null;
 		}
-		return [ 'source_blog_id' => $stored['source_blog_id'], 'user_id' => $stored['user_id'], 'return_to' => $stored['return_to'], 'expires_at' => $stored['expires_at'] ];
+
+		$state          = $payload['s'] ?? null;
+		$sourceBlogId   = $payload['src'] ?? null;
+		$tokenHubBlogId = $payload['hub'] ?? null;
+		$userId         = $payload['uid'] ?? null;
+		$returnTo       = $payload['ret'] ?? null;
+		$expiresAt      = $payload['e'] ?? null;
+
+		if ( ! is_string( $state ) || 1 !== preg_match( '/^[a-f0-9]{64}$/D', $state )
+			|| ! is_int( $sourceBlogId ) || $sourceBlogId <= 0
+			|| ! is_int( $tokenHubBlogId ) || $tokenHubBlogId !== $expectedHubBlogId
+			|| ! is_int( $userId ) || $userId <= 0
+			|| ! is_string( $returnTo )
+			|| ! is_int( $expiresAt ) ) {
+			return null;
+		}
+
+		if ( $expiresAt <= $now || $expiresAt > $now + self::LIFETIME_SECONDS + self::CLOCK_SKEW_SECONDS ) {
+			return null;
+		}
+
+		return [
+			'state'          => $state,
+			'source_blog_id' => $sourceBlogId,
+			'user_id'        => $userId,
+			'return_to'      => $returnTo,
+			'expires_at'     => $expiresAt,
+		];
 	}
 
-	private static function stateKey( string $state ): string {
-		return self::TRANSIENT_PREFIX . hash( 'sha256', $state );
+	private static function initKey( int $hubBlogId ): string {
+		return hash_hmac( 'sha256', 'pv-wpms-sso/local-session-init/v1', KeyStore::getForBlog( $hubBlogId ) );
+	}
+
+	private static function stateSigningKey( int $hubBlogId ): string {
+		return hash_hmac( 'sha256', 'pv-wpms-sso/local-session-state/v1', KeyStore::getForBlog( $hubBlogId ) );
 	}
 
 	private static function proofKey( int $hubBlogId ): string {
@@ -268,7 +432,8 @@ final class LocalSessionBridge {
 
 	private static function queryText( string $name ): string {
 		// Cross-domain local-session hand-off redirects cannot carry a WordPress nonce;
-		// completion requires matching HttpOnly cookie state, a signed source-cookie proof, and an atomic JTI claim.
+		// initiation requires a source-signed HMAC token and completion requires a verified
+		// HttpOnly state cookie, a signed source-cookie proof, and an atomic JTI claim.
 		if ( ! isset( $_GET[ $name ] ) || ! is_string( $_GET[ $name ] ) ) {
 			return '';
 		}
@@ -276,18 +441,18 @@ final class LocalSessionBridge {
 		return sanitize_text_field( wp_unslash( $_GET[ $name ] ) );
 	}
 
-	private static function queryUrl( string $name ): string {
-		// Cross-domain local-session hand-off redirects cannot carry a WordPress nonce;
-		// return_to is validated against the trusted source site host through RedirectGuard.
-		if ( ! isset( $_GET[ $name ] ) || ! is_string( $_GET[ $name ] ) ) {
-			return '';
-		}
-
-		return esc_url_raw( wp_unslash( $_GET[ $name ] ) );
-	}
-
 	private static function stateCookie( string $value, int $expiresAt ): void {
-		setcookie( self::STATE_COOKIE, $value, [ 'expires' => $expiresAt, 'path' => get_site()->path ?? '/', 'secure' => is_ssl(), 'httponly' => true, 'samesite' => 'Lax' ] );
+		setcookie(
+			self::STATE_COOKIE,
+			$value,
+			[
+				'expires'  => $expiresAt,
+				'path'     => ClientFlow::currentSiteCookiePath(),
+				'secure'   => is_ssl(),
+				'httponly' => true,
+				'samesite' => 'Lax',
+			]
+		);
 	}
 
 	private static function redirect( string $url, int $blogId ): never {

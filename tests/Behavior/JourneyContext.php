@@ -91,24 +91,30 @@ final class JourneyContext implements Context {
 	}
 
 	private function bridge( string $person, bool $completed ): void {
-		$userId = $this->fixture->users[ $person ];
+		$userId    = $this->fixture->users[ $person ];
+		$returnTo  = get_site_url( $this->fixture->sites['Northcoast'] ) . '/wp-admin/';
+		$initToken = LocalSessionBridge::issueInitToken( $this->fixture->sites['Northcoast'], $this->fixture->sites['Hub'], $userId, $returnTo );
+
 		$this->fixture->enter( 'Northcoast', $completed ? $userId : 0 );
 		if ( $completed ) {
 			$_COOKIE[ LOGGED_IN_COOKIE ] = wp_generate_auth_cookie( $userId, time() + 3600, 'logged_in' );
-			$redirect = apply_filters( 'login_redirect', get_site_url() . '/wp-admin/', '', get_userdata( $userId ) );
+			$redirect                    = apply_filters( 'login_redirect', $returnTo, '', get_userdata( $userId ) );
 			Assert::assertStringContainsString( 'bridge_start', $redirect, 'A completed local login must start the hub hand-off.' );
+			parse_str( (string) parse_url( (string) $redirect, PHP_URL_QUERY ), $arguments );
+			Assert::assertArrayHasKey( 'init', $arguments );
+			$initToken = (string) $arguments['init'];
 		}
 		$this->fixture->enter( 'Hub', $this->hubUserId );
-		$transaction = LocalSessionBridge::begin( $this->fixture->sites['Northcoast'], $userId, get_site_url( $this->fixture->sites['Northcoast'] ) . '/wp-admin/' );
+		$transaction = LocalSessionBridge::beginFromInitToken( $initToken );
 		Assert::assertIsArray( $transaction );
 		$this->fixture->enter( 'Northcoast', $completed ? $userId : 0 );
-		$proof = LocalSessionBridge::prove( $this->fixture->sites['Hub'], $transaction['state'] );
-		if ( is_wp_error( $proof ) ) {
-			$this->bridgeResult = $proof;
+		$proved = LocalSessionBridge::prove( $this->fixture->sites['Hub'], $transaction['challenge'] );
+		if ( is_wp_error( $proved ) ) {
+			$this->bridgeResult = $proved;
 			return;
 		}
 		$this->fixture->enter( 'Hub', $this->hubUserId );
-		$this->bridgeResult = LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $proof );
+		$this->bridgeResult = LocalSessionBridge::complete( $proved['state'], $transaction['cookie_value'], $proved['proof'] );
 		if ( is_array( $this->bridgeResult ) ) {
 			$this->hubUserId = $this->bridgeResult['user_id'];
 		}
@@ -150,12 +156,12 @@ final class JourneyContext implements Context {
     #[When(':person requests OneLogin sign-in to :site')]
     public function oneLogin( string $person, string $site ): void {
         $this->fixture->enter( 'Hub' );
-        $start = \PV\MsSso\SamlProvider::startRedirectUrl( $this->fixture->sites[ $site ], 'bdd-state' );
-        parse_str( (string) parse_url( $start, PHP_URL_QUERY ), $arguments );
+        $started = \PV\MsSso\SamlProvider::startRequest( $this->fixture->sites[ $site ], 'bdd-state' );
+        parse_str( (string) parse_url( $started['redirect_url'], PHP_URL_QUERY ), $arguments );
         $xml = gzinflate( base64_decode( $arguments['SAMLRequest'] ) );
         Assert::assertSame( 1, preg_match( '/ID="([^"]+)"/', $xml, $matches ) );
         $signedResponse = \PV\MsSso\Tests\Support\SignedSamlResponse::build( $matches[1], strtolower( $person ) . '@example.test', $this->samlPrivateKey, $this->samlCertificate );
-        $result = \PV\MsSso\SamlProvider::processSamlResponse( $signedResponse );
+        $result = \PV\MsSso\SamlProvider::processSamlResponse( $signedResponse, $started['cookie_value'] );
         $this->callbackUrl = $result['redirect_url'];
     }
 

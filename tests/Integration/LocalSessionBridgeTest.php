@@ -4,11 +4,11 @@ declare( strict_types=1 );
 
 namespace PV\MsSso\Tests\Integration;
 
+use PV\MsSso\KeyStore;
 use PV\MsSso\LocalSessionBridge;
 use PV\MsSso\Settings;
-use PV\MsSso\TicketSigner;
-use PV\MsSso\KeyStore;
 use PV\MsSso\Tests\Support\JourneyFixture;
+use PV\MsSso\TicketSigner;
 use WP_Error;
 
 /** @group SSO-001 */
@@ -20,29 +20,88 @@ final class LocalSessionBridgeTest extends JourneyFixture {
 		add_user_to_blog( $this->sites['Southmountain'], $this->users['Alex'], 'editor' );
 	}
 
-	private function beginFlow(): array {
+	/** @return array{state: string, cookie_value: string, challenge: string, source_blog_id: int, expires_at: int, redirect_to: string}|WP_Error */
+	private function beginFor( int $sourceBlogId, int $userId, string $returnTo, ?int $now = null ): array|WP_Error {
+		$initToken = LocalSessionBridge::issueInitToken( $sourceBlogId, $this->sites['Hub'], $userId, $returnTo, $now );
 		$this->enter( 'Hub' );
-		return LocalSessionBridge::begin( $this->sites['Northcoast'], $this->users['Alex'], get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/edit.php' );
+
+		return LocalSessionBridge::beginFromInitToken( $initToken, $now );
 	}
 
+	/** @return array{state: string, cookie_value: string, challenge: string, source_blog_id: int, expires_at: int, redirect_to: string} */
+	private function beginFlow(): array {
+		$transaction = $this->beginFor(
+			$this->sites['Northcoast'],
+			$this->users['Alex'],
+			get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/edit.php'
+		);
+		self::assertIsArray( $transaction );
+
+		return $transaction;
+	}
+
+	/** @param array{state: string, cookie_value: string, challenge: string, source_blog_id: int, expires_at: int, redirect_to: string} $transaction */
 	private function proveFlow( array $transaction ): string {
 		$this->enter( 'Northcoast', $this->users['Alex'] );
 		$_COOKIE[ LOGGED_IN_COOKIE ] = wp_generate_auth_cookie( $this->users['Alex'], time() + 3600, 'logged_in' );
-		$proof = LocalSessionBridge::prove( $this->sites['Hub'], $transaction['state'] );
-		self::assertIsString( $proof );
-		return $proof;
+		$proved                      = LocalSessionBridge::prove( $this->sites['Hub'], $transaction['challenge'] );
+		self::assertIsArray( $proved );
+		self::assertSame( $transaction['state'], $proved['state'] );
+
+		return $proved['proof'];
 	}
 
-	public function testCompletedLocalLoginEstablishesMatchingIdentityAndReturnsToOriginalPath(): void {
-		$transaction = $this->beginFlow();
-		$proof = $this->proveFlow( $transaction );
-		$this->enter( 'Hub' );
-		$result = LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $proof );
+	public function testCompletedLocalLoginEstablishesMatchingIdentityAndReturnsToOriginalPathWithoutTransients(): void {
+		$transientsWritten = [];
+		$transientWatcher  = static function ( string $transient ) use ( &$transientsWritten ): void {
+			$transientsWritten[] = $transient;
+		};
+		add_action( 'setted_transient', $transientWatcher );
+		try {
+			$transaction = $this->beginFlow();
+			$proof       = $this->proveFlow( $transaction );
+			$this->enter( 'Hub' );
+			$result = LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'], $proof );
+		} finally {
+			remove_action( 'setted_transient', $transientWatcher );
+		}
+
+		self::assertSame( [], $transientsWritten );
 		self::assertIsArray( $result );
 		self::assertSame( $this->users['Alex'], $result['user_id'] );
+		self::assertSame( $this->sites['Northcoast'], $result['source_blog_id'] );
 		self::assertSame( get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/edit.php', $result['redirect_to'] );
 		self::assertFalse( is_user_member_of_blog( $this->users['Alex'], $this->sites['Hub'] ) );
-		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $proof ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'], $proof ) );
+	}
+
+	public function testUnsignedTamperedExpiredOrCrossKeyInitTokensAreRejected(): void {
+		$this->enter( 'Hub' );
+		$now          = time();
+		$returnTo     = get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/';
+		$validInit    = LocalSessionBridge::issueInitToken( $this->sites['Northcoast'], $this->sites['Hub'], $this->users['Alex'], $returnTo, $now );
+		$expiredInit  = LocalSessionBridge::issueInitToken( $this->sites['Northcoast'], $this->sites['Hub'], $this->users['Alex'], $returnTo, $now - 61 );
+		$futureInit   = LocalSessionBridge::issueInitToken( $this->sites['Northcoast'], $this->sites['Hub'], $this->users['Alex'], $returnTo, $now + 120 );
+		$wrongHubInit = LocalSessionBridge::issueInitToken( $this->sites['Northcoast'], $this->sites['Northcoast'], $this->users['Alex'], $returnTo, $now );
+		$rawKeyInit   = TicketSigner::signPayload(
+			[
+				'src' => $this->sites['Northcoast'],
+				'hub' => $this->sites['Hub'],
+				'uid' => $this->users['Alex'],
+				'ret' => $returnTo,
+				'iat' => $now,
+				'exp' => $now + 60,
+			],
+			KeyStore::getForBlog( $this->sites['Hub'] )
+		);
+
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::beginFromInitToken( '', $now ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::beginFromInitToken( 'not-a-token', $now ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::beginFromInitToken( $validInit . 'x', $now ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::beginFromInitToken( $expiredInit, $now ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::beginFromInitToken( $futureInit, $now ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::beginFromInitToken( $wrongHubInit, $now ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::beginFromInitToken( $rawKeyInit, $now ) );
 	}
 
 	/** @group SSO-005 */
@@ -50,148 +109,181 @@ final class LocalSessionBridgeTest extends JourneyFixture {
 		$transaction = $this->beginFlow();
 		$this->enter( 'Northcoast', $this->users['Alex'] );
 		unset( $_COOKIE[ LOGGED_IN_COOKIE ] );
-		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::prove( $this->sites['Hub'], $transaction['state'] ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::prove( $this->sites['Hub'], $transaction['challenge'] ) );
 	}
 
 	public function testCookieFromAnotherAccountCannotSatisfyExpectedUser(): void {
 		$transaction = $this->beginFlow();
 		$this->enter( 'Northcoast', $this->users['Morgan'] );
 		$_COOKIE[ LOGGED_IN_COOKIE ] = wp_generate_auth_cookie( $this->users['Morgan'], time() + 3600, 'logged_in' );
-		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::prove( $this->sites['Hub'], $transaction['state'] ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::prove( $this->sites['Hub'], $transaction['challenge'] ) );
 	}
 
-	public function testCookieMismatchDoesNotConsumeLegitimateTransaction(): void {
+	public function testCookieMismatchOrTamperingDoesNotConsumeLegitimateTransaction(): void {
 		$transaction = $this->beginFlow();
-		$proof = $this->proveFlow( $transaction );
+		$proof       = $this->proveFlow( $transaction );
 		$this->enter( 'Hub' );
 		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], 'wrong-cookie', $proof ) );
-		self::assertIsArray( LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $proof ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'] . 'x', $proof ) );
+		self::assertIsArray( LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'], $proof ) );
 	}
 
 	/** @group SSO-006 */
 	public function testDifferentHubIdentityIsNotReplaced(): void {
 		$transaction = $this->beginFlow();
-		$proof = $this->proveFlow( $transaction );
+		$proof       = $this->proveFlow( $transaction );
 		$this->enter( 'Hub', $this->users['Morgan'] );
-		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $proof ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'], $proof ) );
 		self::assertSame( $this->users['Morgan'], get_current_user_id() );
 	}
 
 	public function testMatchingHubIdentityCanContinue(): void {
 		$transaction = $this->beginFlow();
-		$proof = $this->proveFlow( $transaction );
+		$proof       = $this->proveFlow( $transaction );
 		$this->enter( 'Hub', $this->users['Alex'] );
-		self::assertIsArray( LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $proof ) );
+		self::assertIsArray( LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'], $proof ) );
 	}
 
 	public function testRemovedSourceTrustInvalidatesPreviouslyIssuedProof(): void {
 		$transaction = $this->beginFlow();
-		$proof = $this->proveFlow( $transaction );
+		$proof       = $this->proveFlow( $transaction );
 		$this->enter( 'Hub' );
 		Settings::save( get_current_network_id(), [ 'enabled' => false ] );
-		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $proof ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'], $proof ) );
 	}
 
 	public function testProofCannotBeUsedForAnotherTransaction(): void {
-		$first = $this->beginFlow();
+		$first  = $this->beginFlow();
 		$second = $this->beginFlow();
-		$proof = $this->proveFlow( $first );
+		$proof  = $this->proveFlow( $first );
 		$this->enter( 'Hub' );
-		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $second['state'], $second['state'], $proof ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $second['state'], $second['cookie_value'], $proof ) );
 	}
 
-	public function testOrdinaryTicketSigningKeyCannotAuthenticateLocalProof(): void {
-		$transaction = $this->beginFlow();
-		$proof = $this->proveFlow( $transaction );
-		$derivedKey = hash_hmac( 'sha256', 'pv-wpms-sso/local-session/v1', KeyStore::getForBlog( $this->sites['Hub'] ) );
-		$claims = TicketSigner::verify( $proof, $derivedKey, time() );
+	public function testOrdinaryTicketSigningKeyCannotAuthenticateLocalProofOrChallenge(): void {
+		$transaction   = $this->beginFlow();
+		$proof         = $this->proveFlow( $transaction );
+		$derivedKey    = hash_hmac( 'sha256', 'pv-wpms-sso/local-session/v1', KeyStore::getForBlog( $this->sites['Hub'] ) );
+		$claims        = TicketSigner::verify( $proof, $derivedKey, time() );
 		$ordinaryToken = TicketSigner::issue( $claims, KeyStore::getForBlog( $this->sites['Hub'] ) );
 		$this->enter( 'Hub' );
-		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $ordinaryToken ) );
-	}
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'], $ordinaryToken ) );
 
-	public function testExpiredTransactionCannotBeProved(): void {
-		$transaction = $this->beginFlow();
-		$key = LocalSessionBridge::TRANSIENT_PREFIX . hash( 'sha256', $transaction['state'] );
-		$stored = get_transient( $key );
-		$stored['expires_at'] = time() - 1;
-		set_transient( $key, $stored, 600 );
+		$rawChallenge = TicketSigner::signPayload(
+			[
+				's'   => $transaction['state'],
+				'src' => $this->sites['Northcoast'],
+				'hub' => $this->sites['Hub'],
+				'uid' => $this->users['Alex'],
+				'ret' => get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/edit.php',
+				'e'   => $transaction['expires_at'],
+			],
+			KeyStore::getForBlog( $this->sites['Hub'] )
+		);
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $rawChallenge, $proof ) );
+
 		$this->enter( 'Northcoast', $this->users['Alex'] );
 		$_COOKIE[ LOGGED_IN_COOKIE ] = wp_generate_auth_cookie( $this->users['Alex'], time() + 3600, 'logged_in' );
-		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::prove( $this->sites['Hub'], $transaction['state'] ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::prove( $this->sites['Hub'], $rawChallenge ) );
+	}
+
+	public function testExpiredTransactionCannotBeProvedOrCompleted(): void {
+		$transaction = $this->beginFlow();
+		$proof       = $this->proveFlow( $transaction );
+
+		$this->enter( 'Northcoast', $this->users['Alex'] );
+		$_COOKIE[ LOGGED_IN_COOKIE ] = wp_generate_auth_cookie( $this->users['Alex'], time() + 3600, 'logged_in' );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::prove( $this->sites['Hub'], $transaction['challenge'], $transaction['expires_at'] + 1 ) );
+
+		$this->enter( 'Hub' );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'], $proof, $transaction['expires_at'] + 1 ) );
 	}
 
 	public function testForeignReturnUrlIsRejected(): void {
-		$this->enter( 'Hub' );
-		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::begin( $this->sites['Northcoast'], $this->users['Alex'], 'https://attacker.test/' ) );
+		self::assertInstanceOf( WP_Error::class, $this->beginFor( $this->sites['Northcoast'], $this->users['Alex'], 'https://attacker.test/' ) );
 	}
 
 	public function testRootRelativeSubdirectoryReturnPathIsNotDuplicated(): void {
 		update_blog_details( $this->sites['Northcoast'], [ 'path' => '/northcoast/' ] );
 		update_blog_option( $this->sites['Northcoast'], 'siteurl', 'https://northcoast.test:9443/northcoast' );
-		$this->enter( 'Hub' );
-		$transaction = LocalSessionBridge::begin( $this->sites['Northcoast'], $this->users['Alex'], '/northcoast/wp-admin/edit.php' );
+		$transaction = $this->beginFor( $this->sites['Northcoast'], $this->users['Alex'], '/northcoast/wp-admin/edit.php' );
 		self::assertIsArray( $transaction );
 		$proof = $this->proveFlow( $transaction );
 		$this->enter( 'Hub' );
-		$result = LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $proof );
+		$result = LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'], $proof );
 		self::assertIsArray( $result );
 		self::assertSame( get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/edit.php', $result['redirect_to'] );
 	}
 
-	public function testAtomicClaimRejectsReplayEvenWhenAnotherRequestReadStateBeforeDeletion(): void {
+	public function testAtomicClaimRejectsReplayWithTheSameSignedCookie(): void {
 		$transaction = $this->beginFlow();
-		$key = LocalSessionBridge::TRANSIENT_PREFIX . hash( 'sha256', $transaction['state'] );
-		$stored = get_transient( $key );
-		$proof = $this->proveFlow( $transaction );
+		$proof       = $this->proveFlow( $transaction );
 		$this->enter( 'Hub' );
-		self::assertIsArray( LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $proof ) );
-		set_transient( $key, $stored, 600 );
-		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $proof ) );
+		self::assertIsArray( LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'], $proof ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'], $proof ) );
 	}
 
 	/** @dataProvider invalidProofClaims */
 	public function testInvalidProofClaimsCannotEstablishHubSession( string $claimName, int|string $value ): void {
-		$transaction = $this->beginFlow();
-		$proof = $this->proveFlow( $transaction );
-		$key = hash_hmac( 'sha256', 'pv-wpms-sso/local-session/v1', KeyStore::getForBlog( $this->sites['Hub'] ) );
-		$claims = TicketSigner::verify( $proof, $key, time() )->toClaims();
+		$transaction          = $this->beginFlow();
+		$proof                = $this->proveFlow( $transaction );
+		$key                  = hash_hmac( 'sha256', 'pv-wpms-sso/local-session/v1', KeyStore::getForBlog( $this->sites['Hub'] ) );
+		$claims               = TicketSigner::verify( $proof, $key, time() )->toClaims();
 		$claims[ $claimName ] = $value;
-		$forged = TicketSigner::issue( \PV\MsSso\Ticket::fromClaims( $claims ), $key );
+		$forged               = TicketSigner::issue( \PV\MsSso\Ticket::fromClaims( $claims ), $key );
 		$this->enter( 'Hub' );
-		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $forged ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'], $forged ) );
 	}
 
 	public static function invalidProofClaims(): array {
 		return [
-			'wrong source' => [ 'iss', 999999 ],
+			'wrong source'   => [ 'iss', 999999 ],
 			'wrong audience' => [ 'aud', 999999 ],
-			'wrong user' => [ 'sub', 999999 ],
-			'changed login' => [ 'login', 'renamed-user' ],
-			'wrong state' => [ 'state', 'another-state' ],
-			'expired proof' => [ 'exp', 1 ],
-			'future proof' => [ 'iat', PHP_INT_MAX ],
+			'wrong user'     => [ 'sub', 999999 ],
+			'changed login'  => [ 'login', 'renamed-user' ],
+			'wrong state'    => [ 'state', 'another-state' ],
+			'expired proof'  => [ 'exp', 1 ],
+			'future proof'   => [ 'iat', PHP_INT_MAX ],
 		];
 	}
 
-	/** @return array<string, string> query arguments of the hub hand-off URL */
-	private function handOffArguments( string $person, string $redirectTo ): array {
-		$this->enter( 'Northcoast', $this->users[ $person ] );
-		$url = LocalSessionBridge::filterLoginRedirect( $redirectTo, $redirectTo, get_userdata( $this->users[ $person ] ) );
+	/** @return array{user_id: int, source_blog_id: int, redirect_to: string} */
+	private function completeHandOffFromLoginRedirect( string $person, string $redirectTo ): array {
+		$userId = $this->users[ $person ];
+		$this->enter( 'Northcoast', $userId );
+		$url = LocalSessionBridge::filterLoginRedirect( $redirectTo, $redirectTo, get_userdata( $userId ) );
+		self::assertIsString( $url );
 		self::assertStringStartsWith( get_site_url( $this->sites['Hub'] ) . '/wp-login.php?', $url );
 		parse_str( (string) parse_url( $url, PHP_URL_QUERY ), $arguments );
-		return $arguments;
+		self::assertSame( 'bridge_start', $arguments['pv_wpms_sso'] ?? null );
+		self::assertArrayHasKey( 'init', $arguments );
+		self::assertArrayNotHasKey( 'user_id', $arguments );
+		self::assertArrayNotHasKey( 'return_to', $arguments );
+
+		$this->enter( 'Hub' );
+		$transaction = LocalSessionBridge::beginFromInitToken( (string) $arguments['init'] );
+		self::assertIsArray( $transaction );
+
+		$this->enter( 'Northcoast', $userId );
+		$_COOKIE[ LOGGED_IN_COOKIE ] = wp_generate_auth_cookie( $userId, time() + 3600, 'logged_in' );
+		$proved                      = LocalSessionBridge::prove( $this->sites['Hub'], $transaction['challenge'] );
+		self::assertIsArray( $proved );
+
+		$this->enter( 'Hub' );
+		$completed = LocalSessionBridge::complete( $proved['state'], $transaction['cookie_value'], $proved['proof'] );
+		self::assertIsArray( $completed );
+
+		return $completed;
 	}
 
 	public function testLoginRedirectKeepsEveryQueryArgumentOfTheReturnUrl(): void {
 		add_user_to_blog( $this->sites['Northcoast'], $this->users['Alex'], 'editor' );
 		add_user_to_blog( $this->sites['Southmountain'], $this->users['Alex'], 'editor' );
 		$this->enter( 'Northcoast' );
-		$returnTo = admin_url( 'edit.php?post_type=page&paged=2&user_id=999999&pv_wpms_sso=start' );
-		$arguments = $this->handOffArguments( 'Alex', $returnTo );
-		self::assertSame( $returnTo, $arguments['return_to'] );
-		self::assertSame( (string) $this->users['Alex'], $arguments['user_id'] );
-		self::assertSame( 'bridge_start', $arguments['pv_wpms_sso'] );
+		$returnTo  = admin_url( 'edit.php?post_type=page&paged=2&user_id=999999&pv_wpms_sso=start' );
+		$completed = $this->completeHandOffFromLoginRedirect( 'Alex', $returnTo );
+		self::assertSame( $returnTo, $completed['redirect_to'] );
+		self::assertSame( $this->users['Alex'], $completed['user_id'] );
 	}
 
 	public function testDefaultLandingKeepsCoreRuleForMembersWhoCannotEdit(): void {
@@ -200,8 +292,10 @@ final class LocalSessionBridgeTest extends JourneyFixture {
 			add_user_to_blog( $this->sites[ $site ], $this->users['Alex'], 'editor' );
 		}
 		$this->enter( 'Northcoast' );
-		self::assertSame( admin_url( 'profile.php' ), $this->handOffArguments( 'Casey', admin_url() )['return_to'] );
-		self::assertSame( admin_url(), $this->handOffArguments( 'Alex', admin_url() )['return_to'] );
+		$northcoastAdmin   = admin_url();
+		$northcoastProfile = admin_url( 'profile.php' );
+		self::assertSame( $northcoastProfile, $this->completeHandOffFromLoginRedirect( 'Casey', $northcoastAdmin )['redirect_to'] );
+		self::assertSame( $northcoastAdmin, $this->completeHandOffFromLoginRedirect( 'Alex', $northcoastAdmin )['redirect_to'] );
 	}
 
 	public function testAccountWithoutAnySiteKeepsCoreLandingOnAnotherHost(): void {
@@ -217,7 +311,8 @@ final class LocalSessionBridgeTest extends JourneyFixture {
 
 	private function redirectAfterLogin( string $person ): string {
 		$this->enter( 'Northcoast', $this->users[ $person ] );
-		return LocalSessionBridge::filterLoginRedirect( admin_url(), '', get_userdata( $this->users[ $person ] ) );
+
+		return (string) LocalSessionBridge::filterLoginRedirect( admin_url(), '', get_userdata( $this->users[ $person ] ) );
 	}
 
 	/** @group SSO-009 */
@@ -266,42 +361,40 @@ final class LocalSessionBridgeTest extends JourneyFixture {
 
 	public function testArchivedSourceCannotEstablishHubSession(): void {
 		$transaction = $this->beginFlow();
-		$proof = $this->proveFlow( $transaction );
+		$proof       = $this->proveFlow( $transaction );
 		update_blog_details( $this->sites['Northcoast'], [ 'archived' => 1 ] );
 		$this->enter( 'Hub' );
-		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $proof ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'], $proof ) );
 	}
 
 	/** @group SSO-009 */
 	public function testSiteLocalMemberCannotBeginHubHandOffDirectly(): void {
 		add_user_to_blog( $this->sites['Northcoast'], $this->users['Casey'], 'editor' );
-		$this->enter( 'Hub' );
 		self::assertInstanceOf(
 			WP_Error::class,
-			LocalSessionBridge::begin( $this->sites['Northcoast'], $this->users['Casey'], get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/' )
+			$this->beginFor( $this->sites['Northcoast'], $this->users['Casey'], get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/' )
 		);
 	}
 
 	/** @group SSO-009 */
 	public function testLosingMultiSiteEligibilityBeforeCompletionRefusesHubHandOff(): void {
 		$transaction = $this->beginFlow();
-		$proof = $this->proveFlow( $transaction );
+		$proof       = $this->proveFlow( $transaction );
 		remove_user_from_blog( $this->users['Alex'], $this->sites['Southmountain'] );
 		$this->enter( 'Hub' );
-		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['state'], $proof ) );
+		self::assertInstanceOf( WP_Error::class, LocalSessionBridge::complete( $transaction['state'], $transaction['cookie_value'], $proof ) );
 	}
 
 	/** @group SSO-009 */
 	public function testPlatformFilterControlsDirectHubBegin(): void {
 		add_user_to_blog( $this->sites['Northcoast'], $this->users['Casey'], 'editor' );
-		$this->enter( 'Hub' );
 		add_filter( LocalSessionBridge::HAND_OFF_FILTER, '__return_true' );
-		$allowed = LocalSessionBridge::begin( $this->sites['Northcoast'], $this->users['Casey'], get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/' );
+		$allowed = $this->beginFor( $this->sites['Northcoast'], $this->users['Casey'], get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/' );
 		remove_filter( LocalSessionBridge::HAND_OFF_FILTER, '__return_true' );
 		self::assertIsArray( $allowed );
 
 		add_filter( LocalSessionBridge::HAND_OFF_FILTER, '__return_false' );
-		$denied = LocalSessionBridge::begin( $this->sites['Northcoast'], $this->users['Alex'], get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/' );
+		$denied = $this->beginFor( $this->sites['Northcoast'], $this->users['Alex'], get_site_url( $this->sites['Northcoast'] ) . '/wp-admin/' );
 		remove_filter( LocalSessionBridge::HAND_OFF_FILTER, '__return_false' );
 		self::assertInstanceOf( WP_Error::class, $denied );
 	}

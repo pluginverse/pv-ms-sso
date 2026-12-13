@@ -45,7 +45,7 @@ final class SamlFlow {
 		$action = sanitize_key( self::queryTextParam( 'action' ) );
 
 		if ( SamlProvider::ACS_ACTION === $action ) {
-			if ( self::onIdentitySite() && self::samlConfigured() ) {
+			if ( Settings::isEnabled() && self::onIdentitySite() && self::samlConfigured() ) {
 				SamlProvider::consumeAcs();
 			}
 
@@ -53,7 +53,7 @@ final class SamlFlow {
 		}
 
 		if ( self::START_ACTION === $action ) {
-			if ( self::onIdentitySite() && self::samlConfigured() ) {
+			if ( Settings::isEnabled() && self::onIdentitySite() && self::samlConfigured() ) {
 				SamlProvider::start(
 					self::clientBlogIdParam(),
 					self::queryTextParam( 'state' ),
@@ -160,7 +160,7 @@ final class SamlFlow {
 
 	private static function queryTextParam( string $paramName ): string {
 		// Cross-site SAML redirects on wp-login.php cannot carry a WordPress nonce;
-		// client starts bind a 256-bit random state in an HttpOnly cookie and transient.
+		// client and SP starts bind state in HMAC-signed HttpOnly cookies with zero transient writes.
 		if ( ! isset( $_GET[ $paramName ] ) || ! is_string( $_GET[ $paramName ] ) ) {
 			return '';
 		}

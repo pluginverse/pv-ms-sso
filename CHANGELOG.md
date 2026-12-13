@@ -17,6 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Bind SAML `AuthnRequest` flows to the initiating browser with an HMAC-SHA256 signed `HttpOnly` cookie (`pv_wpms_sso_saml_req`, `SameSite=None; Secure` over HTTPS), closing SAML login CSRF on both identity-site and client-site starts, and enforce `Settings::isEnabled()` on identity-site SAML start and ACS requests.
+- Eliminate all anonymous transient writes across `SamlProvider`, `StateStore`, and `LocalSessionBridge` using purpose-separated HMAC-SHA256 signed `HttpOnly` cookies and a 60-second source-signed `bridge_start` initiation token (also closing unauthenticated `bridge_start` user/site enumeration).
 - Accept only roles registered on the identity site as the SAML provisioning role. The settings screen lists that site's roles and refuses any other value, and a sign-in creates no account when the stored role is no longer registered.
 
 ## [0.3.1] - 2026-12-07

@@ -285,20 +285,48 @@ final class SsoFlowTest extends WP_UnitTestCase {
 		restore_current_blog();
 	}
 
-	public function testStateStoreRoundTripAndSingleUse(): void {
+	public function testStateStoreSignsCookieWithoutTransientsAndRejectsTampering(): void {
 		switch_to_blog( $this->clientBlogId );
 
-		$created = StateStore::create( '/wp-admin/post.php' );
+		$transientsWritten = [];
+		$transientWatcher  = static function ( string $transient ) use ( &$transientsWritten ): void {
+			$transientsWritten[] = $transient;
+		};
+		add_action( 'setted_transient', $transientWatcher );
+		try {
+			$created = StateStore::create( '/wp-admin/post.php' );
+		} finally {
+			remove_action( 'setted_transient', $transientWatcher );
+		}
 
+		self::assertSame( [], $transientsWritten );
 		self::assertSame(
 			'/wp-admin/post.php',
-			StateStore::consume( $created['state'], $created['state'] )
+			StateStore::validate( $created['state'], $created['cookie_value'] )
 		);
-		self::assertNull( StateStore::consume( $created['state'], $created['state'] ) );
-		self::assertNull( StateStore::consume( 'not-a-state', 'not-a-state' ) );
 
-		$mismatch = StateStore::create( '' );
-		self::assertNull( StateStore::consume( $mismatch['state'], 'different-cookie-value' ) );
+		// Reject tampered cookie, mismatched state, raw-key forgery, expired cookie, and wrong blog.
+		self::assertNull( StateStore::validate( $created['state'], $created['cookie_value'] . 'x' ) );
+		self::assertNull( StateStore::validate( str_repeat( 'a', 64 ), $created['cookie_value'] ) );
+		self::assertNull( StateStore::validate( 'not-a-state', $created['cookie_value'] ) );
+		self::assertNull( StateStore::validate( $created['state'], $created['state'] ) );
+		self::assertNull( StateStore::validate( $created['state'], $created['cookie_value'], $created['expires_at'] + 1 ) );
+
+		$rawKeyCookie = TicketSigner::signPayload(
+			[
+				's' => $created['state'],
+				'b' => $this->clientBlogId,
+				'r' => '/wp-admin/post.php',
+				'e' => $created['expires_at'],
+			],
+			KeyStore::getForBlog( get_main_site_id( get_current_network_id() ) )
+		);
+		self::assertNull( StateStore::validate( $created['state'], $rawKeyCookie ) );
+
+		// Cookie minted on client site is rejected on another blog.
+		switch_to_blog( get_main_site_id( get_current_network_id() ) );
+		self::assertNull( StateStore::validate( $created['state'], $created['cookie_value'] ) );
+		restore_current_blog();
 
 		restore_current_blog();
 	}

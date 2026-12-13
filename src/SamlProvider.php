@@ -5,21 +5,22 @@ declare( strict_types=1 );
 namespace PV\MsSso;
 
 use function add_query_arg;
-use function delete_transient;
+use function array_key_exists;
 use function do_action;
 use function get_current_blog_id;
 use function get_current_network_id;
 use function get_current_user_id;
 use function get_dashboard_url;
 use function get_site_url;
-use function get_transient;
+use function hash_equals;
+use function hash_hmac;
 use function http_build_query;
-use function is_array;
 use function is_int;
 use function is_ssl;
 use function is_string;
+use function nocache_headers;
 use function sanitize_text_field;
-use function set_transient;
+use function setcookie;
 use function time;
 use function wp_login_url;
 use function wp_safe_redirect;
@@ -40,16 +41,20 @@ use OneLogin\Saml2\ValidationError as SamlValidationError;
  * user has a session on the identity site, and the existing ticket hand-off
  * (TicketIssuer) carries them to the client site they came from.
  *
- * Replay closure: every AuthnRequest ID is stored in a 10-minute transient;
- * the ACS accepts a response only when its InResponseTo resolves to a stored,
- * unexpired request, which is then consumed.
+ * Browser binding and replay closure (decision 0019): every AuthnRequest ID
+ * (and optional client hand-off context) is stored in a 10-minute HMAC-SHA256
+ * signed HttpOnly cookie (`pv_wpms_sso_saml_req`) with zero transient writes.
+ * The ACS rejects any response whose cookie is missing, tampered, expired, or
+ * bound to a different request ID before XML-DSig validation and before
+ * atomically claiming the request ID in JtiTable.
  */
 final class SamlProvider {
 
-	public const ACS_ACTION = 'pv_wpms_sso_saml_acs';
+	public const ACS_ACTION          = 'pv_wpms_sso_saml_acs';
+	public const REQUEST_COOKIE_NAME = 'pv_wpms_sso_saml_req';
 
-	private const REQUEST_TRANSIENT_PREFIX = 'pv_wpms_sso_saml_req_';
-	private const REQUEST_TTL_SECONDS     = 600;
+	private const REQUEST_TTL_SECONDS = 600;
+	private const CLOCK_SKEW_SECONDS  = 90;
 
 	public const ERROR_INVALID_RESPONSE = 'saml_invalid_response';
 	public const ERROR_UNKNOWN_USER     = 'saml_unknown_user';
@@ -57,7 +62,7 @@ final class SamlProvider {
 	/**
 	 * The php-saml SP settings for the identity site of the current network.
 	 *
-	 * @return array{strict: bool, debug: bool, sp: array{entityId: string, assertionConsumerService: array{url: string, binding: string}, NameIDFormat: string}, idp: array{entityId: string, singleSignOnService: array{url: string, binding: string}, x509cert: string}, security: array{wantAssertionsSigned: bool, signatureAlgorithm: string}}
+	 * @return array{strict: bool, debug: bool, sp: array{entityId: string, assertionConsumerService: array{url: string, binding: string}, NameIDFormat: string}, idp: array{entityId: string, singleSignOnService: array{url: string, binding: string}, x509cert: string}, security: array{wantMessagesSigned: bool, wantAssertionsSigned: bool, signatureAlgorithm: string}}
 	 */
 	public static function spSettingsArray(): array {
 		$idpSettings = SamlSettings::forNetwork( get_current_network_id() );
@@ -66,12 +71,12 @@ final class SamlProvider {
 			'strict' => true,
 			'debug'  => false,
 			'sp'     => [
-				'entityId'                    => rest_url( AuthorizeEndpoint::REST_NAMESPACE . SamlMetadata::ROUTE ),
-				'assertionConsumerService'    => [
+				'entityId'                 => rest_url( AuthorizeEndpoint::REST_NAMESPACE . SamlMetadata::ROUTE ),
+				'assertionConsumerService' => [
 					'url'     => self::acsUrl(),
 					'binding' => 'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST',
 				],
-				'NameIDFormat'                => 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
+				'NameIDFormat'             => 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
 			],
 			'idp'    => [
 				'entityId'            => $idpSettings['idp_entity_id'],
@@ -94,32 +99,52 @@ final class SamlProvider {
 	}
 
 	/**
-	 * SP-initiated flow: remember the request (and what to do afterwards) and
-	 * build the IdP redirect URL carrying the deflated AuthnRequest. The
-	 * wrapper sends it.
+	 * SP-initiated flow: build the IdP redirect URL carrying the deflated
+	 * AuthnRequest and the HMAC-signed browser cookie binding the request ID
+	 * and client context. Zero database or transient writes.
 	 *
 	 * @param int|null $clientBlogId the originating site, when started from a client
+	 * @return array{redirect_url: string, cookie_value: string, expires_at: int}
 	 */
-	public static function startRedirectUrl( ?int $clientBlogId, string $state ): string {
+	public static function startRequest( ?int $clientBlogId, string $state, ?int $now = null ): array {
 		if ( null !== $clientBlogId && 0 === TrustPolicy::trustedClientNetworkId( $clientBlogId ) ) {
-			return self::loginErrorUrl( wp_login_url(), AuthorizeEndpoint::ERROR_UNTRUSTED_CLIENT );
+			return [
+				'redirect_url' => self::loginErrorUrl( wp_login_url(), AuthorizeEndpoint::ERROR_UNTRUSTED_CLIENT ),
+				'cookie_value' => '',
+				'expires_at'   => 0,
+			];
 		}
 
 		try {
 			$settings     = new Saml2Settings( self::spSettingsArray() );
 			$authnRequest = new AuthnRequest( $settings );
 		} catch ( SamlError $exception ) {
-			return self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE );
+			return [
+				'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ),
+				'cookie_value' => '',
+				'expires_at'   => 0,
+			];
 		}
 
-		set_transient(
-			self::REQUEST_TRANSIENT_PREFIX . $authnRequest->getId(),
+		$idpSsoUrl = $settings->getIdPSSOUrl();
+		if ( ! is_string( $idpSsoUrl ) || '' === $idpSsoUrl ) {
+			return [
+				'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ),
+				'cookie_value' => '',
+				'expires_at'   => 0,
+			];
+		}
+
+		$expiresAt   = ( $now ?? time() ) + self::REQUEST_TTL_SECONDS;
+		$cookieValue = TicketSigner::signPayload(
 			[
-				'client_blog_id' => $clientBlogId,
-				'state'          => $state,
-				'expires_at'     => time() + self::REQUEST_TTL_SECONDS,
+				'id' => $authnRequest->getId(),
+				'b'  => get_current_blog_id(),
+				'c'  => $clientBlogId,
+				's'  => $state,
+				'e'  => $expiresAt,
 			],
-			self::REQUEST_TTL_SECONDS
+			self::requestSigningKey()
 		);
 
 		$redirectParameters = [ 'SAMLRequest' => $authnRequest->getRequest() ];
@@ -132,38 +157,47 @@ final class SamlProvider {
 			);
 		}
 
-		$idpSsoUrl = $settings->getIdPSSOUrl();
-		if ( ! is_string( $idpSsoUrl ) || '' === $idpSsoUrl ) {
-			return self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE );
-		}
-
 		// $stay = true: the URL is returned, WordPress sends the redirect.
-		return SamlUtils::redirect( $idpSsoUrl, $redirectParameters, true );
+		return [
+			'redirect_url' => SamlUtils::redirect( $idpSsoUrl, $redirectParameters, true ),
+			'cookie_value' => $cookieValue,
+			'expires_at'   => $expiresAt,
+		];
 	}
 
 	/** @param int|null $clientBlogId the originating site, when started from a client */
 	public static function start( ?int $clientBlogId, string $state ): never {
-		$redirectUrl = self::startRedirectUrl( $clientBlogId, $state );
-		$idpSsoUrl   = SamlSettings::forNetwork( get_current_network_id() )['idp_sso_url'];
+		$started   = self::startRequest( $clientBlogId, $state );
+		$idpSsoUrl = SamlSettings::forNetwork( get_current_network_id() )['idp_sso_url'];
+
+		if ( '' !== $started['cookie_value'] ) {
+			self::setRequestCookie( $started['cookie_value'], $started['expires_at'] );
+		}
 
 		if ( '' !== $idpSsoUrl ) {
-			RedirectGuard::allowUrlHostRedirect( $redirectUrl, $idpSsoUrl );
+			RedirectGuard::allowUrlHostRedirect( $started['redirect_url'], $idpSsoUrl );
 		}
-		wp_safe_redirect( $redirectUrl );
+		nocache_headers();
+		wp_safe_redirect( $started['redirect_url'] );
 		exit;
 	}
 
 	/**
-	 * ACS core: validate the POSTed response, map the user, and compute where
-	 * to go next — the client callback with a fresh ticket (client start), or
-	 * the dashboard (IdP-local start). The wrapper sets the cookies and sends
-	 * the redirect.
+	 * ACS core: verify the browser-bound request cookie, validate the POSTed
+	 * response, map the user, and compute where to go next — the client
+	 * callback with a fresh ticket (client start), or the dashboard (IdP-local
+	 * start). The wrapper sets the cookies and sends the redirect.
 	 *
 	 * @return array{user_id: int, redirect_url: string, client_blog_id?: int} user_id 0 when SAML
 	 *         authentication itself failed; the authenticated user_id once the identity-site
 	 *         login succeeded (even when destination scope refuses a client ticket).
 	 */
-	public static function processSamlResponse( string $base64Response ): array {
+	public static function processSamlResponse( string $base64Response, string $requestCookie, ?int $now = null ): array {
+		$requestPayload = self::verifyRequestCookie( $requestCookie, $now ?? time() );
+		if ( null === $requestPayload ) {
+			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
+		}
+
 		try {
 			$settings = new Saml2Settings( self::spSettingsArray() );
 			$response = new Saml2Response( $settings, $base64Response );
@@ -171,20 +205,13 @@ final class SamlProvider {
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
 		}
 
-		// Replay closure: the response must answer an unexpired request we issued.
+		// Browser binding: the response must answer the exact unexpired AuthnRequest
+		// stored in this browser's signed cookie, checked before signature validation
+		// and before claiming JtiTable so forged or cross-browser POSTs cannot burn a live flow.
 		$documentElement = $response->getXMLDocument()->documentElement;
 		$inResponseTo    = $documentElement instanceof \DOMElement ? $documentElement->getAttribute( 'InResponseTo' ) : '';
-		$requestKey      = self::REQUEST_TRANSIENT_PREFIX . $inResponseTo;
-		$requestPayload  = get_transient( $requestKey );
 
-		if ( '' === $inResponseTo || ! is_array( $requestPayload ) ) {
-			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
-		}
-
-		$expiresAt = is_int( $requestPayload['expires_at'] ?? null ) ? $requestPayload['expires_at'] : 0;
-		if ( $expiresAt <= time() ) {
-			delete_transient( $requestKey );
-
+		if ( '' === $inResponseTo || ! hash_equals( $requestPayload['request_id'], $inResponseTo ) ) {
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
 		}
 
@@ -195,15 +222,12 @@ final class SamlProvider {
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
 		}
 
-		// Claim atomically only after cryptographic validation succeeds, so an
-		// unsigned or wrong-key POST cannot burn a pending request and concurrent
+		// Claim atomically only after cookie binding and XML-DSig validation succeed,
+		// so an unsigned or wrong-key POST cannot burn a pending request and concurrent
 		// copies of a valid response cannot both pass.
-		if ( ! JtiTable::claimTicketId( 'saml-req:' . $inResponseTo, $expiresAt ) ) {
-			delete_transient( $requestKey );
-
+		if ( ! JtiTable::claimTicketId( 'saml-req:' . $inResponseTo, $requestPayload['expires_at'] ) ) {
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
 		}
-		delete_transient( $requestKey );
 
 		$emailAddress = UserMapping::emailAddressFromAssertion(
 			$response->getNameId(),
@@ -228,8 +252,8 @@ final class SamlProvider {
 		/** Fires after a successful SAML login on the identity site. */
 		do_action( 'pv_ms_sso/saml_login', $userId, get_current_blog_id() );
 
-		$storedClientBlogId = is_int( $requestPayload['client_blog_id'] ?? null ) ? $requestPayload['client_blog_id'] : null;
-		$storedState        = is_string( $requestPayload['state'] ?? null ) ? $requestPayload['state'] : '';
+		$storedClientBlogId = $requestPayload['client_blog_id'];
+		$storedState        = $requestPayload['state'];
 
 		if ( null !== $storedClientBlogId && $storedClientBlogId > 0 ) {
 			$clientNetworkId = TrustPolicy::trustedClientNetworkId( $storedClientBlogId );
@@ -273,20 +297,25 @@ final class SamlProvider {
 	}
 
 	/**
-	 * ACS (POST target): validate the response, set the identity site's
-	 * cookies, and redirect — to the originating client via ticket, or to
-	 * this site's dashboard when the flow started here.
+	 * ACS (POST target): validate the browser-bound cookie and SAML response,
+	 * set the identity site's cookies, and redirect — to the originating client
+	 * via ticket, or to this site's dashboard when the flow started here.
 	 */
 	public static function consumeAcs(): never {
 		// Cross-site SAML 2.0 HTTP-POST ACS from an external IdP cannot carry a WordPress nonce.
-		// Forgery and replay are blocked by strict XML-DSig verification, InResponseTo matching, and atomic JTI claiming.
+		// Forgery, login CSRF, and replay are blocked by the HMAC-signed HttpOnly request cookie,
+		// strict XML-DSig verification, InResponseTo matching, and atomic JTI claiming.
 		$postedResponse = isset( $_POST['SAMLResponse'] ) && is_string( $_POST['SAMLResponse'] )
 			? sanitize_text_field( wp_unslash( $_POST['SAMLResponse'] ) )
 			: '';
+		$requestCookie = isset( $_COOKIE[ self::REQUEST_COOKIE_NAME ] ) && is_string( $_COOKIE[ self::REQUEST_COOKIE_NAME ] )
+			? sanitize_text_field( wp_unslash( $_COOKIE[ self::REQUEST_COOKIE_NAME ] ) )
+			: '';
 
-		$result = self::processSamlResponse( $postedResponse );
+		$result = self::processSamlResponse( $postedResponse, $requestCookie );
 
 		if ( $result['user_id'] > 0 ) {
+			self::setRequestCookie( '', time() - 3600 );
 			wp_set_current_user( $result['user_id'] );
 			wp_set_auth_cookie( $result['user_id'], true, is_ssl() );
 		}
@@ -294,8 +323,73 @@ final class SamlProvider {
 		if ( isset( $result['client_blog_id'] ) ) {
 			RedirectGuard::allowSiteRedirect( $result['redirect_url'], $result['client_blog_id'] );
 		}
+		nocache_headers();
 		wp_safe_redirect( $result['redirect_url'] );
 		exit;
+	}
+
+	/**
+	 * @return array{request_id: string, client_blog_id: int|null, state: string, expires_at: int}|null
+	 */
+	private static function verifyRequestCookie( string $cookieValue, int $now ): ?array {
+		if ( '' === $cookieValue ) {
+			return null;
+		}
+
+		$payload = TicketSigner::verifyPayload( $cookieValue, self::requestSigningKey() );
+		if ( null === $payload ) {
+			return null;
+		}
+
+		$requestId    = $payload['id'] ?? null;
+		$blogId       = $payload['b'] ?? null;
+		$clientBlogId = array_key_exists( 'c', $payload ) ? $payload['c'] : false;
+		$state        = $payload['s'] ?? null;
+		$expiresAt    = $payload['e'] ?? null;
+
+		if ( ! is_string( $requestId ) || '' === $requestId
+			|| ! is_int( $blogId ) || get_current_blog_id() !== $blogId
+			|| ( null !== $clientBlogId && ( ! is_int( $clientBlogId ) || $clientBlogId <= 0 ) )
+			|| ! is_string( $state )
+			|| ! is_int( $expiresAt ) ) {
+			return null;
+		}
+
+		if ( $expiresAt <= $now || $expiresAt > $now + self::REQUEST_TTL_SECONDS + self::CLOCK_SKEW_SECONDS ) {
+			return null;
+		}
+
+		return [
+			'request_id'     => $requestId,
+			'client_blog_id' => $clientBlogId,
+			'state'          => $state,
+			'expires_at'     => $expiresAt,
+		];
+	}
+
+	private static function requestSigningKey(): string {
+		return hash_hmac( 'sha256', 'pv-wpms-sso/saml-req/v1', KeyStore::getForBlog( get_current_blog_id() ) );
+	}
+
+	/**
+	 * External SAML IdPs POST cross-site to the ACS URL, so browsers require
+	 * SameSite=None; Secure on HTTPS to send the binding cookie. Non-HTTPS dev
+	 * installs fall back to Lax because browsers reject SameSite=None without Secure.
+	 */
+	private static function setRequestCookie( string $value, int $expiresAt ): void {
+		$secure = is_ssl();
+
+		setcookie(
+			self::REQUEST_COOKIE_NAME,
+			$value,
+			[
+				'expires'  => $expiresAt,
+				'path'     => ClientFlow::currentSiteCookiePath(),
+				'secure'   => $secure,
+				'httponly' => true,
+				'samesite' => $secure ? 'None' : 'Lax',
+			]
+		);
 	}
 
 	private static function clientLoginUrl( int $clientBlogId ): string {

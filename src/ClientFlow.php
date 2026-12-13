@@ -97,18 +97,18 @@ final class ClientFlow {
 	}
 
 	/**
-	 * Create the client-side state binding (transient + HttpOnly cookie).
-	 * Shared by the network-SSO start and the SAML start.
+	 * Create the client-side state binding (HMAC-signed HttpOnly cookie, zero
+	 * transient writes). Shared by the network-SSO start and the SAML start.
 	 *
 	 * @param string $redirectTo validated final destination ('' for default)
-	 * @return array{state: string, expires_at: int}
+	 * @return array{state: string, cookie_value: string, expires_at: int}
 	 */
 	public static function beginState( string $redirectTo ): array {
 		$createdState = StateStore::create( $redirectTo );
 
 		setcookie(
 			StateStore::STATE_COOKIE_NAME,
-			$createdState['state'],
+			$createdState['cookie_value'],
 			[
 				'expires'  => $createdState['expires_at'],
 				'path'     => self::currentSiteCookiePath(),
@@ -137,7 +137,7 @@ final class ClientFlow {
 
 		$stateFromCookie = self::cookieStringParam( StateStore::STATE_COOKIE_NAME );
 
-		$redirectTo = StateStore::consume( $stateFromQuery, $stateFromCookie );
+		$redirectTo = StateStore::validate( $stateFromQuery, $stateFromCookie );
 		if ( null === $redirectTo ) {
 			self::redirectToLoginWithError( self::ERROR_INVALID_STATE );
 		}
@@ -148,6 +148,7 @@ final class ClientFlow {
 			self::redirectToLoginWithError( is_string( $errorCodeFromTicket ) ? $errorCodeFromTicket : self::ERROR_INVALID_TICKET );
 		}
 
+		StateStore::clearCookie();
 		self::signIn( $ticket, $redirectTo );
 	}
 
@@ -291,7 +292,7 @@ final class ClientFlow {
 
 	private static function queryTextParam( string $paramName ): string {
 		// Cross-domain SSO start and callback redirects cannot carry a WordPress nonce;
-		// callbacks require matching HttpOnly cookie state, transient state, and a signed single-use ticket.
+		// callbacks require a verified HMAC-signed HttpOnly state cookie and a signed single-use ticket.
 		if ( ! isset( $_GET[ $paramName ] ) || ! is_string( $_GET[ $paramName ] ) ) {
 			return '';
 		}

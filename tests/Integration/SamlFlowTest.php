@@ -6,6 +6,7 @@ namespace PV\MsSso\Tests\Integration;
 
 use PV\MsSso\KeyStore;
 use PV\MsSso\LoginScreen;
+use PV\MsSso\SamlFlow;
 use PV\MsSso\SamlMetadata;
 use PV\MsSso\SamlProvider;
 use PV\MsSso\SamlSettings;
@@ -21,7 +22,6 @@ use function base64_decode;
 use function base64_encode;
 use function get_current_network_id;
 use function get_main_site_id;
-use function get_transient;
 use function gzinflate;
 use function openssl_csr_new;
 use function openssl_csr_sign;
@@ -134,19 +134,30 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		restore_current_blog();
 	}
 
-	public function testStartBuildsASignedAuthnRequestRedirect(): void {
+	public function testStartBuildsASignedAuthnRequestRedirectWithoutWritingTransients(): void {
 		$this->becomeIdpSite();
 
-		$redirectUrl = SamlProvider::startRedirectUrl( $this->clientBlogId, self::CLIENT_STATE );
+		$transientsWritten = [];
+		$transientWatcher  = static function ( string $transient ) use ( &$transientsWritten ): void {
+			$transientsWritten[] = $transient;
+		};
+		add_action( 'setted_transient', $transientWatcher );
+		try {
+			$started = SamlProvider::startRequest( $this->clientBlogId, self::CLIENT_STATE );
+		} finally {
+			remove_action( 'setted_transient', $transientWatcher );
+		}
 
-		self::assertStringContainsString( 'example.onelogin.com', $redirectUrl );
-		self::assertStringContainsString( 'SAMLRequest=', $redirectUrl );
-		self::assertStringContainsString( 'RelayState=', $redirectUrl );
-		self::assertStringContainsString( 'client_blog_id=' . $this->clientBlogId, rawurldecode( $redirectUrl ) );
+		self::assertSame( [], $transientsWritten );
+		self::assertStringContainsString( 'example.onelogin.com', $started['redirect_url'] );
+		self::assertStringContainsString( 'SAMLRequest=', $started['redirect_url'] );
+		self::assertStringContainsString( 'RelayState=', $started['redirect_url'] );
+		self::assertStringContainsString( 'client_blog_id=' . $this->clientBlogId, rawurldecode( $started['redirect_url'] ) );
+		self::assertNotSame( '', $started['cookie_value'] );
+		self::assertGreaterThan( time(), $started['expires_at'] );
 
-		$requestId = $this->storedRequestIdFromStartUrl( $redirectUrl );
+		$requestId = $this->storedRequestIdFromStartUrl( $started['redirect_url'] );
 		self::assertNotSame( '', $requestId );
-		self::assertIsArray( get_transient( 'pv_wpms_sso_saml_req_' . $requestId ) );
 
 		restore_current_blog();
 	}
@@ -154,7 +165,8 @@ final class SamlFlowTest extends WP_UnitTestCase {
 	public function testStartRedirectPermitsOnlyConfiguredIdpHost(): void {
 		$this->becomeIdpSite();
 
-		$redirectUrl = SamlProvider::startRedirectUrl( $this->clientBlogId, self::CLIENT_STATE );
+		$started     = SamlProvider::startRequest( $this->clientBlogId, self::CLIENT_STATE );
+		$redirectUrl = $started['redirect_url'];
 		self::assertSame( 'blocked', wp_validate_redirect( $redirectUrl, 'blocked' ) );
 		self::assertTrue( \PV\MsSso\RedirectGuard::allowUrlHostRedirect( $redirectUrl, self::IDP_SSO_URL ) );
 		self::assertSame( $redirectUrl, wp_validate_redirect( $redirectUrl, 'blocked' ) );
@@ -168,10 +180,10 @@ final class SamlFlowTest extends WP_UnitTestCase {
 	public function testAcsRoundTripIssuesTicketToTheClientSite(): void {
 		$this->becomeIdpSite();
 
-		$requestId = $this->startRequestForClient();
-		$samlResponse = $this->buildSignedResponse( $requestId, 'brand.new.user@example.org' );
+		[ $requestId, $cookieValue ] = $this->startRequestForClient();
+		$samlResponse                = $this->buildSignedResponse( $requestId, 'brand.new.user@example.org' );
 
-		$result = SamlProvider::processSamlResponse( $samlResponse );
+		$result = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
 
 		self::assertGreaterThan( 0, $result['user_id'] );
 		$provisionedUser = get_userdata( $result['user_id'] );
@@ -198,10 +210,11 @@ final class SamlFlowTest extends WP_UnitTestCase {
 	public function testAcsRejectsReplayedResponse(): void {
 		$this->becomeIdpSite();
 
-		$samlResponse = $this->buildSignedResponse( $this->startRequestForClient(), 'replay.user@example.org' );
+		[ $requestId, $cookieValue ] = $this->startRequestForClient();
+		$samlResponse                = $this->buildSignedResponse( $requestId, 'replay.user@example.org' );
 
-		$first  = SamlProvider::processSamlResponse( $samlResponse );
-		$second = SamlProvider::processSamlResponse( $samlResponse );
+		$first  = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
+		$second = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
 
 		self::assertGreaterThan( 0, $first['user_id'] );
 		self::assertSame( 0, $second['user_id'] );
@@ -215,7 +228,8 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		update_blog_details( $this->clientBlogId, [ 'domain' => 'mapped-client.test' ] );
 		update_blog_option( $this->clientBlogId, 'siteurl', 'https://mapped-client.test' );
 		$this->becomeIdpSite();
-		$result = SamlProvider::processSamlResponse( $this->buildSignedResponse( $this->startRequestForClient(), 'mapped.member@example.org' ) );
+		[ $requestId, $cookieValue ] = $this->startRequestForClient();
+		$result                      = SamlProvider::processSamlResponse( $this->buildSignedResponse( $requestId, 'mapped.member@example.org' ), $cookieValue );
 		self::assertSame( $this->clientBlogId, $result['client_blog_id'] );
 		self::assertSame( 'blocked', wp_validate_redirect( $result['redirect_url'], 'blocked' ) );
 		self::assertTrue( \PV\MsSso\RedirectGuard::allowSiteRedirect( $result['redirect_url'], $result['client_blog_id'] ) );
@@ -228,8 +242,9 @@ final class SamlFlowTest extends WP_UnitTestCase {
 	public function testAcsRejectsResponseToUnknownRequest(): void {
 		$this->becomeIdpSite();
 
-		$samlResponse = $this->buildSignedResponse( '_never_issued_request', 'unknown.request@example.org' );
-		$result       = SamlProvider::processSamlResponse( $samlResponse );
+		[ , $cookieValue ] = $this->startRequestForClient();
+		$samlResponse      = $this->buildSignedResponse( '_never_issued_request', 'unknown.request@example.org' );
+		$result            = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
 
 		self::assertSame( 0, $result['user_id'] );
 		self::assertStringContainsString( SamlProvider::ERROR_INVALID_RESPONSE, $result['redirect_url'] );
@@ -237,44 +252,132 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		restore_current_blog();
 	}
 
+	public function testAcsRejectsMissingTamperedExpiredAndCrossBrowserCookiesWithoutBurningRequest(): void {
+		$this->becomeIdpSite();
+
+		[ $victimRequestId, $victimCookie, $victimExpiresAt ] = $this->startRequestForClient();
+		[ $attackerRequestId, $attackerCookie ]               = $this->startRequestForClient();
+
+		$victimResponse   = $this->buildSignedResponse( $victimRequestId, 'victim.user@example.org' );
+		$attackerResponse = $this->buildSignedResponse( $attackerRequestId, 'attacker.user@example.org' );
+
+		// Missing cookie (login CSRF from a victim browser with no pending SAML start).
+		$missingCookie = SamlProvider::processSamlResponse( $attackerResponse, '' );
+		self::assertSame( 0, $missingCookie['user_id'] );
+		self::assertStringContainsString( SamlProvider::ERROR_INVALID_RESPONSE, $missingCookie['redirect_url'] );
+
+		// Tampered cookie signature.
+		$tamperedCookie = SamlProvider::processSamlResponse( $victimResponse, $victimCookie . 'x' );
+		self::assertSame( 0, $tamperedCookie['user_id'] );
+		self::assertStringContainsString( SamlProvider::ERROR_INVALID_RESPONSE, $tamperedCookie['redirect_url'] );
+
+		// Cookie signed with raw IdP key instead of derived saml-req key.
+		$rawKeyCookie = TicketSigner::signPayload(
+			[
+				'id' => $victimRequestId,
+				'b'  => get_current_blog_id(),
+				'c'  => $this->clientBlogId,
+				's'  => self::CLIENT_STATE,
+				'e'  => $victimExpiresAt,
+			],
+			KeyStore::getForBlog( get_current_blog_id() )
+		);
+		$wrongKeyResult = SamlProvider::processSamlResponse( $victimResponse, $rawKeyCookie );
+		self::assertSame( 0, $wrongKeyResult['user_id'] );
+
+		// Expired cookie.
+		$expiredResult = SamlProvider::processSamlResponse( $victimResponse, $victimCookie, $victimExpiresAt + 1 );
+		self::assertSame( 0, $expiredResult['user_id'] );
+		self::assertStringContainsString( SamlProvider::ERROR_INVALID_RESPONSE, $expiredResult['redirect_url'] );
+
+		// Cross-browser mismatch: attacker's response posted with victim's cookie must fail and not burn either request.
+		$mismatchResult = SamlProvider::processSamlResponse( $attackerResponse, $victimCookie );
+		self::assertSame( 0, $mismatchResult['user_id'] );
+		self::assertStringContainsString( SamlProvider::ERROR_INVALID_RESPONSE, $mismatchResult['redirect_url'] );
+
+		// Victim's genuine response with victim's genuine cookie still succeeds.
+		$validVictim = SamlProvider::processSamlResponse( $victimResponse, $victimCookie );
+		self::assertGreaterThan( 0, $validVictim['user_id'] );
+		self::assertStringContainsString( 'ticket=', $validVictim['redirect_url'] );
+
+		// Attacker's own cookie still works only in the browser that holds it.
+		$validAttacker = SamlProvider::processSamlResponse( $attackerResponse, $attackerCookie );
+		self::assertGreaterThan( 0, $validAttacker['user_id'] );
+
+		restore_current_blog();
+	}
+
+	public function testIdentitySiteSamlStartRequiresMatchingBrowserCookie(): void {
+		$this->becomeIdpSite();
+
+		$started   = SamlProvider::startRequest( null, '' );
+		$requestId = $this->storedRequestIdFromStartUrl( $started['redirect_url'] );
+		$response  = $this->buildSignedResponse( $requestId, 'idp.local@example.org' );
+
+		$withoutCookie = SamlProvider::processSamlResponse( $response, '' );
+		self::assertSame( 0, $withoutCookie['user_id'] );
+		self::assertStringContainsString( SamlProvider::ERROR_INVALID_RESPONSE, $withoutCookie['redirect_url'] );
+
+		$withCookie = SamlProvider::processSamlResponse( $response, $started['cookie_value'] );
+		self::assertGreaterThan( 0, $withCookie['user_id'] );
+		self::assertArrayNotHasKey( 'client_blog_id', $withCookie );
+
+		restore_current_blog();
+	}
+
+	public function testSamlFlowNoOpsOnIdentitySiteWhenNetworkSsoIsDisabled(): void {
+		$this->becomeIdpSite();
+		Settings::save( get_current_network_id(), [ 'enabled' => false ] );
+
+		try {
+			$_GET['action'] = SamlFlow::START_ACTION;
+			SamlFlow::handleRequest();
+
+			$_GET['action'] = SamlProvider::ACS_ACTION;
+			SamlFlow::handleRequest();
+
+			self::assertFalse( SamlFlow::samlButtonAvailableForThisSite() );
+		} finally {
+			unset( $_GET['action'] );
+			restore_current_blog();
+		}
+	}
+
 	public function testAcsRejectsWrongSigningKey(): void {
 		$this->becomeIdpSite();
 
-		$requestId    = $this->startRequestForClient();
-		$samlResponse = $this->buildSignedResponse(
+		[ $requestId, $cookieValue ] = $this->startRequestForClient();
+		$samlResponse                = $this->buildSignedResponse(
 			$requestId,
 			'wrong.key@example.org',
 			self::$untrustedPrivateKeyPem,
 			self::$untrustedCertificatePem
 		);
 
-		$result = SamlProvider::processSamlResponse( $samlResponse );
+		$result = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
 
 		self::assertSame( 0, $result['user_id'] );
 		self::assertStringContainsString( SamlProvider::ERROR_INVALID_RESPONSE, $result['redirect_url'] );
 
 		// A wrong-key POST must not burn the legitimate pending AuthnRequest.
-		self::assertIsArray( get_transient( 'pv_wpms_sso_saml_req_' . $requestId ) );
 		$validResponse = $this->buildSignedResponse( $requestId, 'real.user@example.org' );
-		$validResult   = SamlProvider::processSamlResponse( $validResponse );
+		$validResult   = SamlProvider::processSamlResponse( $validResponse, $cookieValue );
 		self::assertGreaterThan( 0, $validResult['user_id'] );
 		self::assertStringContainsString( 'ticket=', $validResult['redirect_url'] );
 
 		restore_current_blog();
 	}
 
-	public function testAcsAtomicClaimBlocksReplayEvenIfTransientRestored(): void {
+	public function testAcsAtomicClaimBlocksReplayWithTheSameCookie(): void {
 		$this->becomeIdpSite();
 
-		$requestId = $this->startRequestForClient();
-		$stored    = get_transient( 'pv_wpms_sso_saml_req_' . $requestId );
-		$response  = $this->buildSignedResponse( $requestId, 'atomic.replay@example.org' );
+		[ $requestId, $cookieValue ] = $this->startRequestForClient();
+		$response                    = $this->buildSignedResponse( $requestId, 'atomic.replay@example.org' );
 
-		$first = SamlProvider::processSamlResponse( $response );
+		$first = SamlProvider::processSamlResponse( $response, $cookieValue );
 		self::assertGreaterThan( 0, $first['user_id'] );
 
-		set_transient( 'pv_wpms_sso_saml_req_' . $requestId, $stored, 600 );
-		$second = SamlProvider::processSamlResponse( $response );
+		$second = SamlProvider::processSamlResponse( $response, $cookieValue );
 		self::assertSame( 0, $second['user_id'] );
 		self::assertStringContainsString( SamlProvider::ERROR_INVALID_RESPONSE, $second['redirect_url'] );
 
@@ -301,8 +404,9 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		add_action( 'pv_ms_sso/saml_login', $listener );
 
 		$this->becomeIdpSite();
-		$samlResponse = $this->buildSignedResponse( $this->startRequestForClient(), 'scoped.out@example.org' );
-		$result       = SamlProvider::processSamlResponse( $samlResponse );
+		[ $requestId, $cookieValue ] = $this->startRequestForClient();
+		$samlResponse                = $this->buildSignedResponse( $requestId, 'scoped.out@example.org' );
+		$result                      = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
 		restore_current_blog();
 		remove_action( 'pv_ms_sso/saml_login', $listener );
 
@@ -316,15 +420,16 @@ final class SamlFlowTest extends WP_UnitTestCase {
 	public function testAcsRejectsForeignAudience(): void {
 		$this->becomeIdpSite();
 
-		$samlResponse = $this->buildSignedResponse(
-			$this->startRequestForClient(),
+		[ $requestId, $cookieValue ] = $this->startRequestForClient();
+		$samlResponse                = $this->buildSignedResponse(
+			$requestId,
 			'foreign.audience@example.org',
 			self::$trustedPrivateKeyPem,
 			self::$trustedCertificatePem,
 			'https://somebody-else.example.net/sp'
 		);
 
-		$result = SamlProvider::processSamlResponse( $samlResponse );
+		$result = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
 
 		self::assertSame( 0, $result['user_id'] );
 		self::assertStringContainsString( SamlProvider::ERROR_INVALID_RESPONSE, $result['redirect_url'] );
@@ -337,8 +442,9 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		$this->becomeIdpSite();
 		SamlSettings::save( get_current_network_id(), [ 'auto_provision' => false ] );
 
-		$samlResponse = $this->buildSignedResponse( $this->startRequestForClient(), 'not.provisioned@example.org' );
-		$result       = SamlProvider::processSamlResponse( $samlResponse );
+		[ $requestId, $cookieValue ] = $this->startRequestForClient();
+		$samlResponse                = $this->buildSignedResponse( $requestId, 'not.provisioned@example.org' );
+		$result                      = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
 
 		self::assertSame( 0, $result['user_id'] );
 		self::assertStringContainsString( SamlProvider::ERROR_UNKNOWN_USER, $result['redirect_url'] );
@@ -350,8 +456,9 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		$this->becomeIdpSite();
 		SamlSettings::save( get_current_network_id(), [ 'default_role' => 'retired_role' ] );
 
-		$samlResponse = $this->buildSignedResponse( $this->startRequestForClient(), 'unregistered.role@example.org' );
-		$result       = SamlProvider::processSamlResponse( $samlResponse );
+		[ $requestId, $cookieValue ] = $this->startRequestForClient();
+		$samlResponse                = $this->buildSignedResponse( $requestId, 'unregistered.role@example.org' );
+		$result                      = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
 
 		self::assertSame( 0, $result['user_id'] );
 		self::assertStringContainsString( SamlProvider::ERROR_UNKNOWN_USER, $result['redirect_url'] );
@@ -364,8 +471,9 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		$this->becomeIdpSite();
 		SamlSettings::save( get_current_network_id(), [ 'default_role' => 'administrator' ] );
 
-		$samlResponse = $this->buildSignedResponse( $this->startRequestForClient(), 'new.site.admin@example.org' );
-		$result       = SamlProvider::processSamlResponse( $samlResponse );
+		[ $requestId, $cookieValue ] = $this->startRequestForClient();
+		$samlResponse                = $this->buildSignedResponse( $requestId, 'new.site.admin@example.org' );
+		$result                      = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
 
 		self::assertGreaterThan( 0, $result['user_id'] );
 		$provisionedUser = get_userdata( $result['user_id'] );
@@ -394,11 +502,19 @@ final class SamlFlowTest extends WP_UnitTestCase {
         return \PV\MsSso\Tests\Support\SignedSamlResponse::generateKeyPair();
     }
 
-	/** Start the flow for the client blog and return the issued request ID. */
-	private function startRequestForClient(): string {
-		$redirectUrl = SamlProvider::startRedirectUrl( $this->clientBlogId, self::CLIENT_STATE );
+	/**
+	 * Start the flow for the client blog and return [requestId, cookieValue, expiresAt].
+	 *
+	 * @return array{0: string, 1: string, 2: int}
+	 */
+	private function startRequestForClient(): array {
+		$started = SamlProvider::startRequest( $this->clientBlogId, self::CLIENT_STATE );
 
-		return $this->storedRequestIdFromStartUrl( $redirectUrl );
+		return [
+			$this->storedRequestIdFromStartUrl( $started['redirect_url'] ),
+			$started['cookie_value'],
+			$started['expires_at'],
+		];
 	}
 
 	private function storedRequestIdFromStartUrl( string $redirectUrl ): string {
