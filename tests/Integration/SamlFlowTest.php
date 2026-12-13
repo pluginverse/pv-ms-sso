@@ -346,6 +346,35 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		restore_current_blog();
 	}
 
+	public function testAcsCreatesNoAccountWhenTheStoredRoleIsNotRegistered(): void {
+		$this->becomeIdpSite();
+		SamlSettings::save( get_current_network_id(), [ 'default_role' => 'retired_role' ] );
+
+		$samlResponse = $this->buildSignedResponse( $this->startRequestForClient(), 'unregistered.role@example.org' );
+		$result       = SamlProvider::processSamlResponse( $samlResponse );
+
+		self::assertSame( 0, $result['user_id'] );
+		self::assertStringContainsString( SamlProvider::ERROR_UNKNOWN_USER, $result['redirect_url'] );
+		self::assertSame( 0, UserMapping::findExistingUserIdByEmail( 'unregistered.role@example.org' ) );
+
+		restore_current_blog();
+	}
+
+	public function testAcsProvisionsWithTheStoredRoleWhenItIsRegistered(): void {
+		$this->becomeIdpSite();
+		SamlSettings::save( get_current_network_id(), [ 'default_role' => 'administrator' ] );
+
+		$samlResponse = $this->buildSignedResponse( $this->startRequestForClient(), 'new.site.admin@example.org' );
+		$result       = SamlProvider::processSamlResponse( $samlResponse );
+
+		self::assertGreaterThan( 0, $result['user_id'] );
+		$provisionedUser = get_userdata( $result['user_id'] );
+		self::assertNotFalse( $provisionedUser );
+		self::assertSame( [ 'administrator' ], array_values( $provisionedUser->roles ) );
+
+		restore_current_blog();
+	}
+
 	public function testEmailMappingPrefersNameIdThenAttributes(): void {
 		self::assertSame(
 			'nameid@example.org',

@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Accept only roles registered on the identity site as the SAML provisioning role. The settings screen lists that site's roles and refuses any other value, and a sign-in creates no account when the stored role is no longer registered.
+
 ## [0.3.1] - 2026-12-07
 
 ### Changed

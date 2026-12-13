@@ -35,7 +35,7 @@ description: Trust model, key handling, and the specific attacks this plugin mus
 | Open redirect | Every redirect target (`redirect_to`, IdP callback URLs) is validated against the destination site's own URL host; extra hosts only via the `pv_ms_sso/allowed_redirect_hosts` filter; final hop is `wp_safe_redirect` |
 | Privilege escalation | Scope checked at mint *and* at redemption; `aud` must equal the destination blog ID and `iss` the configured IdP; the `user_may_sso` filter applies on both sides |
 | Information leak via probe | `GET /wp-json/pv-wpms-sso/v1/session` answers `{authenticated:false}` unless the `Origin` matches a registered site URL's scheme, hostname, and port (and matches the specified `client_blog_id` when given); user details only for credentialed, in-scope, allowlisted origins; `Cache-Control: no-store` |
-| Unauthorized provisioning | Auto-provisioning is off by default; the identity site's network opts in and picks the role; provisioned users still face the destination network's SSO scope |
+| Unauthorized provisioning | Auto-provisioning is off by default; only a super admin of the identity site's network can turn it on and pick the role; the role must be registered on the identity site, checked when the setting is saved and again when an account is created, and an unregistered role creates no account; provisioned users still face the destination network's SSO scope |
 | Timing side channels | `hash_equals` for signatures; opaque errors ("access denied") on login screens rather than which check failed |
 
 ## Reporting

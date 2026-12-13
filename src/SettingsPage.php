@@ -235,9 +235,10 @@ final class SettingsPage {
 						? sanitize_text_field( wp_unslash( $_POST['saml_button_label'] ) )
 						: '',
 					'auto_provision' => isset( $_POST['saml_auto_provision'] ),
+					// Not sanitize_key(): it would rewrite a registered role name that has capitals or spaces.
 					'default_role'   => isset( $_POST['saml_default_role'] ) && is_string( $_POST['saml_default_role'] )
-						? sanitize_key( wp_unslash( $_POST['saml_default_role'] ) )
-						: SamlSettings::DEFAULT_ROLE,
+						? sanitize_text_field( wp_unslash( $_POST['saml_default_role'] ) )
+						: '',
 				]
 			);
 		}
@@ -315,6 +316,9 @@ final class SettingsPage {
 		$acsUrl      = SamlProvider::acsUrl();
 		restore_current_blog();
 
+		$identitySiteRoles    = self::identitySiteRoles( $idpBlogId );
+		$storedRoleRegistered = array_key_exists( $samlSettings['default_role'], $identitySiteRoles );
+
 		$formUrl = add_query_arg( 'page', self::MENU_SLUG, network_admin_url( 'settings.php' ) );
 		?>
 		<hr />
@@ -326,6 +330,17 @@ final class SettingsPage {
 		<?php endif; ?>
 		<?php if ( $crossNetwork ) : ?>
 			<div class="notice notice-info"><p><?php esc_html_e( 'This network uses an identity site of another network; the SAML application below belongs to that network\'s identity site.', 'pv-ms-sso' ); ?></p></div>
+		<?php endif; ?>
+		<?php if ( $samlSettings['auto_provision'] && ! $storedRoleRegistered ) : ?>
+			<div class="notice notice-warning"><p>
+				<?php
+				printf(
+					/* translators: %s: role name. */
+					esc_html__( 'Auto-provisioning is on, but its role %s is no longer registered on the identity site. No accounts are created until you choose another role and save.', 'pv-ms-sso' ),
+					'<code>' . esc_html( $samlSettings['default_role'] ) . '</code>'
+				);
+				?>
+			</p></div>
 		<?php endif; ?>
 
 		<p><?php esc_html_e( 'Add a "Sign in with OneLogin" button to every login screen: users authenticate at your SAML identity provider (OneLogin, Okta, ...) on the identity site, then continue into any site of the network. Copy these two URLs into the provider\'s application:', 'pv-ms-sso' ); ?></p>
@@ -382,22 +397,16 @@ final class SettingsPage {
 							<input type="checkbox" name="saml_auto_provision" value="1" <?php checked( $samlSettings['auto_provision'] ); ?> />
 							<?php esc_html_e( 'Create a network user on first sign-in when the email does not match an existing account', 'pv-ms-sso' ); ?>
 						</label><br />
-						<label for="pv-wpms-saml-role"></label>
-						<select name="saml_default_role" id="pv-wpms-saml-role">
-							<?php
-							$standardRoles = [
-								'subscriber'    => __( 'Subscriber', 'pv-ms-sso' ),
-								'contributor'   => __( 'Contributor', 'pv-ms-sso' ),
-								'author'        => __( 'Author', 'pv-ms-sso' ),
-								'editor'        => __( 'Editor', 'pv-ms-sso' ),
-								'administrator' => __( 'Administrator', 'pv-ms-sso' ),
-							];
-							foreach ( $standardRoles as $roleValue => $roleLabel ) :
-								?>
+						<label for="pv-ms-sso-saml-role" class="screen-reader-text"><?php esc_html_e( 'Role for new accounts', 'pv-ms-sso' ); ?></label>
+						<select name="saml_default_role" id="pv-ms-sso-saml-role">
+							<?php if ( ! $storedRoleRegistered ) : ?>
+								<option value="" selected disabled><?php esc_html_e( '— Select a role —', 'pv-ms-sso' ); ?></option>
+							<?php endif; ?>
+							<?php foreach ( $identitySiteRoles as $roleValue => $roleLabel ) : ?>
 								<option value="<?php echo esc_attr( $roleValue ); ?>" <?php selected( $roleValue, $samlSettings['default_role'] ); ?>><?php echo esc_html( $roleLabel ); ?></option>
 							<?php endforeach; ?>
 						</select>
-						<span class="description"><?php esc_html_e( 'Role given to provisioned users on the identity site. Destination sites still apply the network SSO scope above.', 'pv-ms-sso' ); ?></span>
+						<span class="description"><?php esc_html_e( 'Role given to provisioned users on the identity site, from the roles that site registers. Destination sites still apply the network SSO scope above.', 'pv-ms-sso' ); ?></span>
 					</td>
 				</tr>
 			</table>
@@ -423,11 +432,32 @@ final class SettingsPage {
 			];
 		}
 
+		if ( ! array_key_exists( $postedSettings['default_role'], self::identitySiteRoles( $idpBlogId ) ) ) {
+			return [
+				'type'    => 'error',
+				'message' => __( 'The role for new accounts is not registered on the identity site. SAML settings were not saved.', 'pv-ms-sso' ),
+			];
+		}
+
 		SamlSettings::save( $idpNetworkId, $postedSettings );
 
 		return [
 			'type'    => 'success',
 			'message' => __( 'SAML settings saved.', 'pv-ms-sso' ),
 		];
+	}
+
+	/**
+	 * Roles are per site: provisioned accounts get their role on the identity
+	 * site, so that is the site whose roles are offered and accepted.
+	 *
+	 * @return array<string, string> role name => translated label
+	 */
+	private static function identitySiteRoles( int $idpBlogId ): array {
+		switch_to_blog( $idpBlogId );
+		$roles = UserMapping::registeredRoles();
+		restore_current_blog();
+
+		return $roles;
 	}
 }

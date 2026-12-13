@@ -1,7 +1,7 @@
 ---
 title: "Plan: Validate the SAML provisioning role"
 description: Accept only roles registered on the identity site as the SAML provisioning role, at save and at account creation.
-status: approved
+status: done
 date: 2026-12-13
 size: bounded
 specs: ["saml-sso"]
@@ -62,6 +62,9 @@ Tests: integration tests in `tests/Integration/SamlFlowTest.php` for account cre
 
 - [use time] Refuse to create the account when the stored role is not registered, instead of falling back to Subscriber: an account with an unchosen role is a silent failure. Cost if wrong: low, new users cannot sign in until the role is chosen again.
 - [list] Use the identity site's registered roles, not core's `get_editable_roles()`: that function only loads in the admin, and the same list must be read during sign-in. Cost if wrong: low, a site that filters `editable_roles` sees more choices here than on its user screens.
+- [choice] When the stored role is not registered, the role choice shows an unselectable "Select a role" entry instead of letting the browser preselect the first listed role: saving another field must not pick a role by accident. Cost if wrong: low, one extra click.
+- [input] A save that carries no role is refused instead of defaulting to Subscriber, so the entry above cannot be saved. Cost if wrong: low, the error says what to choose.
+- [order] List roles least privileged first, the order of core's own role choice. Cost if wrong: low.
 - [markup] Rename the role field ID from `pv-wpms-saml-role` to `pv-ms-sso-saml-role` while rewriting it, to match the other SAML fields. Cost if wrong: low.
 
 ## Deferred
