@@ -1,7 +1,7 @@
 ---
 title: "Plan: Address remaining WordPress.org pre-review findings"
 description: Enqueue login/admin assets, bind SAML requests to the initiating browser, eliminate anonymous transient writes, guard single-site installs, enforce cross-network admin permissions, harden authorize headers, and clean release packaging and readme disclosures.
-status: in-progress
+status: done
 date: 2026-12-13
 size: architectural
 specs: ["single-sign-on", "saml-sso"]

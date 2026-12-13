@@ -27,6 +27,15 @@ Sessions are handed over with signed, single-use, 60-second tickets. Each site s
 
 This plugin requires WordPress Multisite and is network-activated. The SAML feature uses the bundled [SAML PHP Toolkit](https://github.com/SAML-Toolkits/php-saml) (MIT licence).
 
+== External services ==
+
+Core multisite single sign-on communicates only between the sites of your own WordPress Multisite installation and makes no calls to external third-party services.
+
+Optional SAML 2.0 external sign-in is disabled by default. When a network administrator explicitly enables and configures a SAML 2.0 identity provider (such as OneLogin, Okta, Microsoft Entra ID, or Google Workspace) in Network Admin > Settings > SSO or via the `pv_ms_sso/saml_settings` filter:
+
+* **What is sent and when:** Clicking the external sign-in button redirects the user's browser to the administrator-configured IdP single sign-on URL with a standard SAML 2.0 `AuthnRequest` (containing the site's SP entity ID, ACS URL, and optional client site hand-off state). After authentication, the IdP posts a signed SAML 2.0 assertion back to the identity site's ACS URL containing the user's email address and optional name attributes configured in that IdP.
+* **Service terms and privacy:** Because the plugin connects only to the SAML identity provider URL explicitly chosen and configured by your network administrator, data handling is governed by your organization's agreement and privacy policy with your chosen SAML identity provider.
+
 == Installation ==
 
 1. Upload the plugin ZIP under Network Admin > Plugins > Add New > Upload Plugin, or install it in `wp-content/plugins/`.
@@ -87,7 +96,7 @@ Fixed:
 
 Documentation:
 
-* Add [WordPress.org review notes](docs/guides/wordpress-org-review.md) documenting genuine Plugin Check false positives for directory submissions.
+* Add [WordPress.org review notes](https://github.com/pluginverse/pv-ms-sso/blob/main/docs/guides/wordpress-org-review.md) documenting genuine Plugin Check false positives for directory submissions.
 
 = 0.3.0 =
 Changed:

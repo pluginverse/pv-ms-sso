@@ -14,6 +14,27 @@ TOP_LEVEL_FILES = (SLUG + '.php', 'uninstall.php', 'readme.txt', 'LICENSE.txt', 
 DIRECTORIES = ('src', 'vendor', 'assets/css', 'assets/js')
 # Keep this list in sync with the WordPress.org Plugin Directory upload handler.
 WORDPRESS_ORG_BLOCKED_SUFFIXES = {'.phar', '.sh', '.zip', '.gz', '.tgz', '.rar', '.tar', '.7z'}
+# Non-runtime build scripts, examples, standalone loaders, and test configs inside bundled vendor/.
+EXCLUDED_VENDOR_PATHS = (
+    'vendor/paragonie/random_compat/build-phar.sh',
+    'vendor/paragonie/random_compat/other',
+    'vendor/paragonie/random_compat/dist',
+    'vendor/paragonie/random_compat/psalm-autoload.php',
+    'vendor/paragonie/random_compat/psalm.xml',
+    'vendor/onelogin/php-saml/_toolkit_loader.php',
+    'vendor/onelogin/php-saml/settings_example.php',
+    'vendor/onelogin/php-saml/advanced_settings_example.php',
+    'vendor/onelogin/php-saml/phpunit.xml',
+    'vendor/robrichards/xmlseclibs/phpunit.xml',
+    'vendor/robrichards/xmlseclibs/xmlseclibs.php',
+)
+
+
+def is_excluded_vendor_path(relative_posix):
+    return any(
+        relative_posix == excluded or relative_posix.startswith(excluded + '/')
+        for excluded in EXCLUDED_VENDOR_PATHS
+    )
 
 
 def header_version(root):
@@ -41,7 +62,6 @@ def files_and_version(root, tag=None):
         raise ValueError(f'Tag must match v{version}')
     require_production_vendor(root)
     files = [root / name for name in TOP_LEVEL_FILES]
-    vendor_build_script = root / 'vendor' / 'paragonie' / 'random_compat' / 'build-phar.sh'
     for name in DIRECTORIES:
         directory = root / name
         if not directory.is_dir():
@@ -49,7 +69,7 @@ def files_and_version(root, tag=None):
         files.extend(
             path for path in directory.rglob('*')
             if path.is_file()
-            and path != vendor_build_script
+            and not is_excluded_vendor_path(path.relative_to(root).as_posix())
             and not any(part.startswith('.') for part in path.relative_to(directory).parts)
         )
     if any(not path.is_file() for path in files) or not any((root / 'src').glob('*.php')):

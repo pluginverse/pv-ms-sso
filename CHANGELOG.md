@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Enqueue login button styles (`assets/css/login.css`), login session-probe JS (`assets/js/login-probe.js`), and settings-page key-rotation confirmation JS (`assets/js/settings-page.js`) through WordPress's script and style queues instead of inline `<style>`, `<script>`, and `onsubmit` markup.
+- Strip non-runtime build scripts, example configs, standalone loaders, and test configs from the packaged `vendor/` directory, document optional external SAML IdP communication in `readme.txt`, and fix the WordPress.org review notes link.
 
 ### Fixed
 

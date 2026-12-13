@@ -16,7 +16,7 @@ python3 scripts/release.py notes X.Y.Z     # prints what the GitHub release and 
 
 ## Verify the archive
 
-The archive bundles `vendor/` (onelogin/php-saml), so it must be built from a production install. The packager omits `random_compat`'s `build-phar.sh` and rejects any remaining shell scripts or archives with extensions blocked by the [WordPress.org upload handler](https://meta.svn.wordpress.org/sites/trunk/wordpress.org/public_html/wp-content/plugins/plugin-directory/shortcodes/class-upload-handler.php). Build it from a clean export so the development checkout keeps its tooling.
+The archive bundles `vendor/` (onelogin/php-saml), so it must be built from a production install. The packager strips non-runtime `vendor/` files (`random_compat`'s `build-phar.sh`, `other/`, `dist/`, and `psalm*`; `php-saml`'s `_toolkit_loader.php`, `*settings_example.php`, and `phpunit.xml`; and `xmlseclibs`'s `phpunit.xml` and standalone `xmlseclibs.php`) and rejects any remaining shell scripts or archives with extensions blocked by the [WordPress.org upload handler](https://meta.svn.wordpress.org/sites/trunk/wordpress.org/public_html/wp-content/plugins/plugin-directory/shortcodes/class-upload-handler.php). Build it from a clean export so the development checkout keeps its tooling.
 
 ```sh
 rm -rf /tmp/pv-ms-sso-release && mkdir /tmp/pv-ms-sso-release
@@ -27,7 +27,7 @@ python3 scripts/package.py --tag vX.Y.Z
 python3 scripts/package.py --tag vX.Y.Z --verify dist/pv-ms-sso.zip
 ```
 
-`package.py` writes `dist/pv-ms-sso.zip` with one top-level `pv-ms-sso/` folder holding `pv-ms-sso.php`, `uninstall.php`, `readme.txt`, `LICENSE.txt`, `README.md`, `CHANGELOG.md`, `composer.json`, `src/`, and `vendor/`. It fails when the tag or the readme's stable tag differs from the plugin header, when a runtime file is missing, or when `vendor/` holds development packages. Timestamps and modes are fixed. `--verify` compares every file byte for byte except Composer's generated `vendor/composer/` files, whose names must match but whose content varies per install. Install the archive on a multisite before tagging.
+`package.py` writes `dist/pv-ms-sso.zip` with one top-level `pv-ms-sso/` folder holding `pv-ms-sso.php`, `uninstall.php`, `readme.txt`, `LICENSE.txt`, `README.md`, `CHANGELOG.md`, `composer.json`, `assets/css/`, `assets/js/`, `src/`, and `vendor/`. It fails when the tag or the readme's stable tag differs from the plugin header, when a runtime file is missing, or when `vendor/` holds development packages. Timestamps and modes are fixed. `--verify` compares every file byte for byte except Composer's generated `vendor/composer/` files, whose names must match but whose content varies per install. Install the archive on a multisite before tagging.
 
 ## Tag and publish
 
