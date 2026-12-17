@@ -1,7 +1,8 @@
 ---
 title: "0017: Provision SAML users with any role registered on the identity site"
 description: Keep every registered role, including Administrator, available as the SAML provisioning role, and reject roles the identity site does not register.
-status: accepted
+status: superseded
+superseded-by: 0020
 date: 2026-12-13
 decision-makers: "Spenser Hale"
 ---
