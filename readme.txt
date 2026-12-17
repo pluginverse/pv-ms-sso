@@ -20,7 +20,7 @@ Pluginverse Multisite Single-Sign-On gives each network one identity site. When 
 * **Your login stays yours**: passwords and two-factor run on the site in front of you. Signing in on one site carries network staff to the others.
 * **Access is never widened**: choose super admins only (default), members of the destination site, or any account. Signing in elsewhere never grants a role.
 * **Several networks, several identity sites**: works across the networks of a multi-network installation that shares one database. Networks with different identity sites stay separate.
-* **External sign-in with SAML 2.0** (OneLogin, Okta, and other providers), with optional account provisioning.
+* **External sign-in with SAML 2.0** (OneLogin, Okta, and other providers), with optional account creation on first sign-in. New accounts are always Subscribers.
 * **Network settings screen and WP-CLI** commands for status and key rotation.
 
 Sessions are handed over with signed, single-use, 60-second tickets. Each site sets its own cookies for its own domain. No third-party cookies or iframes are used, so it works in every current browser.

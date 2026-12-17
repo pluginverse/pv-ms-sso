@@ -79,7 +79,7 @@ Setup, under **Network Admin → Settings → SSO → External single sign-on (S
 
 1. Enable it and paste the three IdP application values (entity ID, single sign-on URL, X.509 certificate).
 2. Copy the shown **metadata URL** and **ACS URL** into the OneLogin application (SAML 2.0 connector). Set the NameID to email and keep the default *Sign SAML Response* (message-signed, RSA-SHA256).
-3. Pick a button label (default "Sign in with OneLogin") and decide whether unknown emails may auto-provision network users (off by default).
+3. Pick a button label (default "Sign in with OneLogin") and decide whether unknown emails may auto-provision network users (off by default). New accounts are always Subscribers on the identity site; grant higher roles in wp-admin or [from code](docs/guides/customizing.md#grant-roles-to-people-who-sign-in-through-saml).
 
 Users signing in through SAML pass the same destination-network scope as everyone else — set **Who can use single sign-on** to `network_users` or `site_members` when the IdP is the front door.
 

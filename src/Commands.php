@@ -125,7 +125,7 @@ final class Commands {
 		if ( '' !== $samlSettings['idp_entity_id'] ) {
 			WP_CLI::log( sprintf( '    idp entity: %s', $samlSettings['idp_entity_id'] ) );
 		}
-		WP_CLI::log( sprintf( '    auto-provision: %s', $samlSettings['auto_provision'] ? 'on (' . $samlSettings['default_role'] . ')' : 'off' ) );
+		WP_CLI::log( sprintf( '    auto-provision: %s', $samlSettings['auto_provision'] ? 'on' : 'off' ) );
 
 		if ( KeyStore::SOURCE_INVALID_FILTER === $resolvedKey['source'] ) {
 			WP_CLI::warning( 'pv_ms_sso/signing_key returned an invalid value; tickets cannot be verified until it returns 64 lowercase hexadecimal characters.' );

@@ -241,7 +241,7 @@ final class SamlProvider {
 		if ( 0 === $userId ) {
 			$samlSettings = SamlSettings::forNetwork( get_current_network_id() );
 			$userId       = $samlSettings['auto_provision']
-				? UserMapping::provisionUser( $emailAddress, $response->getAttributes(), $samlSettings['default_role'] )
+				? UserMapping::provisionUser( $emailAddress, $response->getAttributes() )
 				: 0;
 		}
 

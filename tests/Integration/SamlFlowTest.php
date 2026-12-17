@@ -82,7 +82,6 @@ final class SamlFlowTest extends WP_UnitTestCase {
 				'idp_sso_url'    => self::IDP_SSO_URL,
 				'idp_x509cert'   => self::$trustedCertificateBody,
 				'auto_provision' => true,
-				'default_role'   => 'editor',
 			]
 		);
 	}
@@ -452,35 +451,73 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		restore_current_blog();
 	}
 
-	public function testAcsCreatesNoAccountWhenTheStoredRoleIsNotRegistered(): void {
-		$this->becomeIdpSite();
-		SamlSettings::save( get_current_network_id(), [ 'default_role' => 'retired_role' ] );
+	public function testAcsCreatesASubscriberEvenWhenAnEarlierVersionStoredAnotherRole(): void {
+		$storedSettings = get_network_option( get_current_network_id(), SamlSettings::OPTION_NAME );
+		self::assertIsArray( $storedSettings );
+		update_network_option(
+			get_current_network_id(),
+			SamlSettings::OPTION_NAME,
+			array_merge( $storedSettings, [ 'default_role' => 'administrator' ] )
+		);
 
-		[ $requestId, $cookieValue ] = $this->startRequestForClient();
-		$samlResponse                = $this->buildSignedResponse( $requestId, 'unregistered.role@example.org' );
-		$result                      = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
-
-		self::assertSame( 0, $result['user_id'] );
-		self::assertStringContainsString( SamlProvider::ERROR_UNKNOWN_USER, $result['redirect_url'] );
-		self::assertSame( 0, UserMapping::findExistingUserIdByEmail( 'unregistered.role@example.org' ) );
-
-		restore_current_blog();
+		self::assertSame( [ 'subscriber' ], $this->rolesAfterSamlSignIn( 'new.person@example.org' ) );
 	}
 
-	public function testAcsProvisionsWithTheStoredRoleWhenItIsRegistered(): void {
+	public function testAcsCreatesASubscriberEvenWhenCodeReturnsAnotherRole(): void {
+		$samlFilter = static fn (): array => [
+			'enabled'        => true,
+			'idp_entity_id'  => self::IDP_ENTITY_ID,
+			'idp_sso_url'    => self::IDP_SSO_URL,
+			'idp_x509cert'   => self::$trustedCertificateBody,
+			'auto_provision' => true,
+			'default_role'   => 'administrator',
+		];
+
+		$this->setExpectedIncorrectUsage( SamlSettings::SETTINGS_FILTER );
+		add_filter( SamlSettings::SETTINGS_FILTER, $samlFilter );
+		try {
+			self::assertSame( [ 'subscriber' ], $this->rolesAfterSamlSignIn( 'new.person@example.org' ) );
+		} finally {
+			remove_filter( SamlSettings::SETTINGS_FILTER, $samlFilter );
+		}
+	}
+
+	public function testAcsLeavesTheRoleOfAnExistingAccountAlone(): void {
 		$this->becomeIdpSite();
-		SamlSettings::save( get_current_network_id(), [ 'default_role' => 'administrator' ] );
-
-		[ $requestId, $cookieValue ] = $this->startRequestForClient();
-		$samlResponse                = $this->buildSignedResponse( $requestId, 'new.site.admin@example.org' );
-		$result                      = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
-
-		self::assertGreaterThan( 0, $result['user_id'] );
-		$provisionedUser = get_userdata( $result['user_id'] );
-		self::assertNotFalse( $provisionedUser );
-		self::assertSame( [ 'administrator' ], array_values( $provisionedUser->roles ) );
-
+		self::factory()->user->create( [ 'user_email' => 'existing.editor@example.org', 'role' => 'editor' ] );
 		restore_current_blog();
+
+		self::assertSame( [ 'editor' ], $this->rolesAfterSamlSignIn( 'existing.editor@example.org' ) );
+	}
+
+	public function testACodeGrantedRoleOnTheLoginActionIsInPlaceAfterSignIn(): void {
+		$grantRole = static function ( int $userId ): void {
+			$user = get_userdata( $userId );
+			self::assertNotFalse( $user );
+			$user->set_role( 'administrator' );
+		};
+
+		add_action( 'pv_ms_sso/saml_login', $grantRole );
+		try {
+			self::assertSame( [ 'administrator' ], $this->rolesAfterSamlSignIn( 'new.site.admin@example.org' ) );
+		} finally {
+			remove_action( 'pv_ms_sso/saml_login', $grantRole );
+		}
+	}
+
+	public function testAcsCreatesAnAccountWithoutCapabilitiesWhenSubscriberIsNotRegistered(): void {
+		$this->becomeIdpSite();
+		remove_role( 'subscriber' );
+		try {
+			self::assertSame( [], $this->rolesAfterSamlSignIn( 'new.person@example.org' ) );
+
+			$provisionedUser = get_user_by( 'email', 'new.person@example.org' );
+			self::assertNotFalse( $provisionedUser );
+			self::assertFalse( $provisionedUser->has_cap( 'read' ) );
+		} finally {
+			add_role( 'subscriber', 'Subscriber', [ 'read' => true, 'level_0' => true ] );
+			restore_current_blog();
+		}
 	}
 
 	public function testEmailMappingPrefersNameIdThenAttributes(): void {
@@ -496,6 +533,29 @@ final class SamlFlowTest extends WP_UnitTestCase {
 			'',
 			UserMapping::emailAddressFromAssertion( 'opaque-name-id-value', [ 'phone' => [ '+15550100' ] ] )
 		);
+	}
+
+	/**
+	 * Sign in through a signed response and return the account's roles on the identity site.
+	 *
+	 * @return array<int, string>
+	 */
+	private function rolesAfterSamlSignIn( string $emailAddress ): array {
+		$this->becomeIdpSite();
+		try {
+			[ $requestId, $cookieValue ] = $this->startRequestForClient();
+			$samlResponse                = $this->buildSignedResponse( $requestId, $emailAddress );
+			$result                      = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
+
+			self::assertGreaterThan( 0, $result['user_id'] );
+			$signedInUser = get_userdata( $result['user_id'] );
+			self::assertNotFalse( $signedInUser );
+			self::assertSame( $emailAddress, $signedInUser->user_email );
+
+			return array_values( $signedInUser->roles );
+		} finally {
+			restore_current_blog();
+		}
 	}
 
 	private static function generateKeyPair(): array {

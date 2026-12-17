@@ -86,7 +86,6 @@ add_filter( 'pv_ms_sso/saml_settings', static function ( $settings, int $network
         'idp_x509cert'   => (string) getenv( 'PV_MS_SSO_SAML_X509CERT' ),
         'button_label'   => 'Sign in with OneLogin',
         'auto_provision' => false,
-        'default_role'   => 'subscriber',
     ];
 }, 10, 2 );
 ```
@@ -100,6 +99,26 @@ add_filter( 'pv_ms_sso/saml_settings', '__return_empty_array' );
 ```
 
 If you only filter `pv_ms_sso/saml_settings` (for example, to keep SAML IdP config in environment variables while still managing network SSO in the admin UI), **Settings → SSO** stays visible and only the SAML form is replaced with a read-only notice.
+
+## Grant roles to people who sign in through SAML
+
+Accounts created on a first SAML sign-in are always Subscribers on the identity site ([decision 0020](../decisions/0020-create-every-saml-account-as-subscriber.md)). If your own code knows which people need more, grant their role on `pv_ms_sso/saml_login`. It fires on the identity site on every successful SAML sign-in, for new and existing accounts, before the visitor continues.
+
+```php
+add_action( 'pv_ms_sso/saml_login', static function ( int $userId ): void {
+    $user = get_userdata( $userId );
+    if ( false === $user ) {
+        return;
+    }
+
+    // Your own rule: decide per person, never for everyone who signs in.
+    if ( in_array( $user->user_email, my_site_administrator_emails(), true ) ) {
+        $user->set_role( 'administrator' );
+    }
+} );
+```
+
+`set_role()` replaces the person's roles on the identity site; use `add_role()` to keep the ones they have. Roles on other sites are not affected.
 
 ## Configure a signing key
 

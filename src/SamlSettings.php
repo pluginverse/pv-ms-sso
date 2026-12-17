@@ -40,10 +40,8 @@ final class SamlSettings {
 	public const SOURCE_INVALID_FILTER = 'invalid_filter';
 	public const SOURCE_DATABASE       = 'database';
 
-	public const DEFAULT_ROLE = 'subscriber';
-
 	/**
-	 * @var array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool, default_role: string}
+	 * @var array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool}
 	 */
 	private const DEFAULTS = [
 		'enabled'        => false,
@@ -52,14 +50,13 @@ final class SamlSettings {
 		'idp_x509cert'   => '',
 		'button_label'   => '',
 		'auto_provision' => false,
-		'default_role'   => self::DEFAULT_ROLE,
 	];
 
 	/**
 	 * Pure: merges raw stored input with defaults and normalization. No WordPress calls.
 	 *
 	 * @param array<string, mixed> $rawSettings
-	 * @return array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool, default_role: string}
+	 * @return array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool}
 	 */
 	public static function mergeWithDefaults( array $rawSettings ): array {
 		return array_merge( self::DEFAULTS, [
@@ -69,9 +66,6 @@ final class SamlSettings {
 			'idp_x509cert'   => self::certSetting( $rawSettings ),
 			'button_label'   => self::textSetting( $rawSettings, 'button_label' ),
 			'auto_provision' => self::boolSetting( $rawSettings, 'auto_provision', self::DEFAULTS['auto_provision'] ),
-			'default_role'   => '' !== self::textSetting( $rawSettings, 'default_role' )
-				? self::textSetting( $rawSettings, 'default_role' )
-				: self::DEFAULT_ROLE,
 		] );
 	}
 
@@ -80,7 +74,7 @@ final class SamlSettings {
 	 * the short-circuit code filter responds. Non-null invalid filter returns
 	 * fail closed with SAML disabled and zero database access.
 	 *
-	 * @return array{settings: array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool, default_role: string}, filtered: bool, source: 'filter'|'invalid_filter'|'database'}
+	 * @return array{settings: array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool}, filtered: bool, source: 'filter'|'invalid_filter'|'database'}
 	 */
 	public static function resolveForNetwork( int $networkId ): array {
 		$filterResult = self::readFilterForNetwork( $networkId );
@@ -107,7 +101,7 @@ final class SamlSettings {
 	}
 
 	/**
-	 * @return array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool, default_role: string}
+	 * @return array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool}
 	 */
 	public static function forNetwork( int $networkId ): array {
 		return self::resolveForNetwork( $networkId )['settings'];
@@ -150,7 +144,7 @@ final class SamlSettings {
 	/**
 	 * Pure: check whether normalized SAML settings are complete enough to run.
 	 *
-	 * @param array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool, default_role: string} $settings
+	 * @param array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool} $settings
 	 */
 	public static function settingsAreConfigured( array $settings ): bool {
 		return $settings['enabled']

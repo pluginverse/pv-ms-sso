@@ -19,6 +19,14 @@ You can include the following summary when uploading or replying to a directory 
 > 2. **Direct database queries without caching (`WordPress.DB.DirectDatabaseQuery.*`)**: `JtiTable` manages a dedicated custom table (`{base_prefix}pv_wpms_sso_jti`) whose primary key makes ticket claiming atomic (`INSERT IGNORE`); caching would defeat single-use replay prevention. `uninstall.php` removes plugin-owned legacy/hint transient prefixes across all sites and drops that custom table using `$wpdb->prepare()` with `%i`/`%s` placeholders.
 > 3. **Redirects and input handling**: all `wp-login.php` redirects go through `RedirectGuard` (`allowSiteRedirect()` / `allowUrlHostRedirect()`) and `wp_safe_redirect()`, while `AuthorizeEndpoint` returns REST 302 `WP_REST_Response` redirects to registered trusting client site URLs or the identity site's own login URL with `Cache-Control: no-store` and `Referrer-Policy: no-referrer`. All superglobal inputs are unslashed and sanitized (`sanitize_text_field()`, `sanitize_key()`, `sanitize_textarea_field()`, or `esc_url_raw()`).
 
+## Creating users
+
+Review notes may flag `wp_insert_user()` in `src/UserMapping.php`. The optional SAML sign-in needs it: a person whose account lives in the organization's identity provider has no WordPress account on their first sign-in. The safeguards to name in a reply:
+
+- Auto-provisioning is off by default. Only a super admin of the identity site's network, or code on the server, can turn it on.
+- An account is created only after the signed response from the configured identity provider has been verified, and only when no account has that email address.
+- Every created account is a Subscriber, with no setting to change that (decision 0020). Higher roles are granted to a specific person afterwards.
+
 ## Genuine Plugin Check false positives
 
 ### 1. Nonce verification on cross-site SSO, SAML ACS, and anonymous login GETs

@@ -11,11 +11,11 @@ use PV\MsSso\SettingsPage;
 use WP_UnitTestCase;
 
 use function add_filter;
-use function add_role;
 use function delete_blog_option;
 use function do_action;
 use function get_blog_option;
 use function get_current_network_id;
+use function get_network_option;
 use function has_action;
 use function ob_get_clean;
 use function ob_start;
@@ -33,17 +33,13 @@ use function wp_set_current_user;
 /**
  * The SAML form of the network settings screen, driven through
  * SettingsPage::render() the way wp-admin calls it. The identity site is a
- * designated site with a role of its own, so the tests prove the role list
- * comes from the identity site and not from the site showing the screen.
+ * designated site, not the site showing the screen.
  */
 final class SettingsPageTest extends WP_UnitTestCase {
 
 	private const NONCE_ACTION    = 'pv_wpms_sso_settings';
 	private const STORED_ENTITY   = 'https://idp.example.org/saml/metadata/stored';
 	private const POSTED_ENTITY   = 'https://idp.example.org/saml/metadata/posted';
-	private const IDENTITY_ROLE   = 'Onboarding Manager';
-	private const UNREGISTERED    = 'retired_role';
-	private const ROLE_PLACEHOLDER = '<option value="" selected disabled>';
 
 	private int $superAdminUserId;
 	private int $identityBlogId;
@@ -66,9 +62,6 @@ final class SettingsPageTest extends WP_UnitTestCase {
 		wp_set_current_user( $this->superAdminUserId );
 
 		$this->identityBlogId = self::factory()->blog->create( [ 'path' => '/settings-identity/' ] );
-		switch_to_blog( $this->identityBlogId );
-		add_role( self::IDENTITY_ROLE, 'Onboarding manager' );
-		restore_current_blog();
 
 		Settings::save(
 			get_current_network_id(),
@@ -80,7 +73,6 @@ final class SettingsPageTest extends WP_UnitTestCase {
 				'enabled'        => false,
 				'idp_entity_id'  => self::STORED_ENTITY,
 				'auto_provision' => false,
-				'default_role'   => SamlSettings::DEFAULT_ROLE,
 			]
 		);
 	}
@@ -100,65 +92,25 @@ final class SettingsPageTest extends WP_UnitTestCase {
 		parent::tearDown();
 	}
 
-	public function testRoleChoiceListsTheRolesRegisteredOnTheIdentitySite(): void {
+	public function testSamlFormOffersNoRoleAndSaysNewAccountsAreSubscribers(): void {
 		$html = $this->renderSettingsPage();
 
-		self::assertStringContainsString( 'id="pv-ms-sso-saml-role"', $html );
-		self::assertStringContainsString( '<option value="administrator"', $html );
-		self::assertStringContainsString( '<option value="' . self::IDENTITY_ROLE . '"', $html );
-		self::assertMatchesRegularExpression( '/<option value="subscriber"\s+selected/', $html );
-		self::assertStringNotContainsString( self::ROLE_PLACEHOLDER, $html );
-		self::assertStringNotContainsString( 'is no longer registered on the identity site', $html );
+		self::assertStringContainsString( 'name="saml_auto_provision"', $html );
+		self::assertStringContainsString( 'New accounts are Subscribers on the identity site.', $html );
+		self::assertStringNotContainsString( 'saml_default_role', $html );
+		self::assertStringNotContainsString( 'administrator', $html );
 	}
 
-	public function testSavingAnUnregisteredRoleSavesNothingAndShowsAnError(): void {
-		$html = $this->postSamlForm( self::UNREGISTERED );
-
-		self::assertStringContainsString( 'notice-error', $html );
-		self::assertStringContainsString( 'is not registered on the identity site. SAML settings were not saved.', $html );
-
-		$stored = SamlSettings::forNetwork( get_current_network_id() );
-		self::assertSame( self::STORED_ENTITY, $stored['idp_entity_id'] );
-		self::assertFalse( $stored['auto_provision'] );
-		self::assertSame( SamlSettings::DEFAULT_ROLE, $stored['default_role'] );
-	}
-
-	/**
-	 * @dataProvider registeredRoleProvider
-	 */
-	public function testSavingARegisteredRoleStoresIt( string $role ): void {
-		$html = $this->postSamlForm( $role );
+	public function testSavingTheSamlFormStoresItAndIgnoresAPostedRole(): void {
+		$html = $this->postSamlForm( [ 'saml_default_role' => 'administrator' ] );
 
 		self::assertStringContainsString( 'SAML settings saved.', $html );
 
-		$stored = SamlSettings::forNetwork( get_current_network_id() );
-		self::assertSame( self::POSTED_ENTITY, $stored['idp_entity_id'] );
-		self::assertTrue( $stored['auto_provision'] );
-		self::assertSame( $role, $stored['default_role'] );
-	}
-
-	/** @return array<string, array{string}> */
-	public static function registeredRoleProvider(): array {
-		return [
-			'administrator'                    => [ 'administrator' ],
-			'role another plugin registered'   => [ self::IDENTITY_ROLE ],
-		];
-	}
-
-	public function testWarnsWhenProvisioningIsOnAndTheStoredRoleIsNoLongerRegistered(): void {
-		SamlSettings::save(
-			get_current_network_id(),
-			[ 'auto_provision' => true, 'default_role' => self::UNREGISTERED ]
-		);
-
-		$html = $this->renderSettingsPage();
-
-		self::assertStringContainsString( 'notice-warning', $html );
-		self::assertStringContainsString( 'is no longer registered on the identity site', $html );
-		self::assertStringContainsString( self::UNREGISTERED, $html );
-		// No registered role is preselected, so saving cannot pick one by accident.
-		self::assertStringContainsString( self::ROLE_PLACEHOLDER, $html );
-		self::assertDoesNotMatchRegularExpression( '/<option value="[^"]+"\s+selected/', $this->roleSelectHtml( $html ) );
+		$storedSettings = get_network_option( get_current_network_id(), SamlSettings::OPTION_NAME );
+		self::assertIsArray( $storedSettings );
+		self::assertSame( self::POSTED_ENTITY, $storedSettings['idp_entity_id'] );
+		self::assertTrue( $storedSettings['auto_provision'] );
+		self::assertArrayNotHasKey( 'default_role', $storedSettings );
 	}
 
 	public function testRotateKeyConfirmationUsesDataAttributeAndEnqueuedScript(): void {
@@ -195,18 +147,6 @@ final class SettingsPageTest extends WP_UnitTestCase {
 			$_registered_pages = $originalRegisteredPages;
 			$admin_page_hooks = $originalAdminPageHooks;
 		}
-	}
-
-	public function testDoesNotWarnAboutAnUnregisteredRoleWhileProvisioningIsOff(): void {
-		SamlSettings::save(
-			get_current_network_id(),
-			[ 'auto_provision' => false, 'default_role' => self::UNREGISTERED ]
-		);
-
-		$html = $this->renderSettingsPage();
-
-		self::assertStringNotContainsString( 'is no longer registered on the identity site', $html );
-		self::assertStringContainsString( self::ROLE_PLACEHOLDER, $html );
 	}
 
 	public function testMenuRegistrationIsSkippedWhenSettingsAreFilteredForCurrentNetwork(): void {
@@ -305,7 +245,6 @@ final class SettingsPageTest extends WP_UnitTestCase {
 			'idp_sso_url'    => 'https://vault.example.org/sso',
 			'idp_x509cert'   => 'VAULTCERT==',
 			'auto_provision' => true,
-			'default_role'   => self::UNREGISTERED,
 		];
 
 		add_filter( SamlSettings::SETTINGS_FILTER, $samlFilter );
@@ -314,15 +253,13 @@ final class SettingsPageTest extends WP_UnitTestCase {
 
 			// Network SSO form stays editable.
 			self::assertStringContainsString( 'value="save_settings"', $html );
-			// SAML URLs and unregistered-role warning stay visible, but the SAML form is replaced.
+			// SAML URLs stay visible, but the SAML form is replaced.
 			self::assertStringContainsString( 'SAML metadata (entity ID)', $html );
 			self::assertStringContainsString( 'ACS (response) URL', $html );
-			self::assertStringContainsString( 'notice-warning', $html );
-			self::assertStringContainsString( self::UNREGISTERED, $html );
 			self::assertStringContainsString( 'External single sign-on (SAML) settings are configured in code.', $html );
 			self::assertStringNotContainsString( 'value="save_saml_settings"', $html );
 
-			$postHtml = $this->postSamlForm( 'subscriber' );
+			$postHtml = $this->postSamlForm();
 			self::assertStringContainsString( 'notice-error', $postHtml );
 			self::assertStringContainsString( 'External single sign-on (SAML) settings are configured in code and cannot be saved here.', $postHtml );
 		} finally {
@@ -391,7 +328,7 @@ final class SettingsPageTest extends WP_UnitTestCase {
 			$rotatePostHtml            = $this->renderSettingsPage();
 			self::assertStringContainsString( 'Fix the pv_ms_sso/signing_key filter instead of rotating here.', $rotatePostHtml );
 
-			$samlPostHtml = $this->postSamlForm( 'subscriber' );
+			$samlPostHtml = $this->postSamlForm();
 			self::assertStringContainsString( 'External single sign-on (SAML) settings are configured in code and cannot be saved here.', $samlPostHtml );
 		} finally {
 			remove_filter( SamlSettings::SETTINGS_FILTER, $invalidSamlFilter );
@@ -415,8 +352,7 @@ final class SettingsPageTest extends WP_UnitTestCase {
 					'enabled'        => false,
 					'idp_entity_id'  => self::STORED_ENTITY,
 					'auto_provision' => false,
-					'default_role'   => SamlSettings::DEFAULT_ROLE,
-				]
+					]
 			);
 			$originalKey = KeyStore::getForBlog( $otherIdpBlogId );
 			update_network_option( $otherNetworkId, 'site_admins', [ 'some_other_admin' ] );
@@ -437,7 +373,7 @@ final class SettingsPageTest extends WP_UnitTestCase {
 			self::assertStringContainsString( 'only super admins of that network may rotate its signing key.', $rotateRefusedHtml );
 			self::assertSame( $originalKey, KeyStore::getForBlog( $otherIdpBlogId ) );
 
-			$samlRefusedHtml = $this->postSamlForm( 'subscriber' );
+			$samlRefusedHtml = $this->postSamlForm();
 			self::assertStringContainsString( 'notice-error', $samlRefusedHtml );
 			self::assertStringContainsString( 'only super admins of that network may edit its SAML application.', $samlRefusedHtml );
 			self::assertSame( self::STORED_ENTITY, SamlSettings::forNetwork( $otherNetworkId )['idp_entity_id'] );
@@ -459,7 +395,7 @@ final class SettingsPageTest extends WP_UnitTestCase {
 			self::assertStringContainsString( 'Signing key rotated.', $rotateAllowedHtml );
 			self::assertNotSame( $originalKey, KeyStore::getForBlog( $otherIdpBlogId ) );
 
-			$samlAllowedHtml = $this->postSamlForm( 'subscriber' );
+			$samlAllowedHtml = $this->postSamlForm();
 			self::assertStringContainsString( 'SAML settings saved.', $samlAllowedHtml );
 			self::assertSame( self::POSTED_ENTITY, SamlSettings::forNetwork( $otherNetworkId )['idp_entity_id'] );
 		} finally {
@@ -517,14 +453,17 @@ final class SettingsPageTest extends WP_UnitTestCase {
 		return false;
 	}
 
-	private function postSamlForm( string $role ): string {
+	/** @param array<string, string> $extraFields */
+	private function postSamlForm( array $extraFields = [] ): string {
 		$_SERVER['REQUEST_METHOD'] = 'POST';
-		$_POST                     = [
-			'action'              => 'save_saml_settings',
-			'saml_idp_entity_id'  => self::POSTED_ENTITY,
-			'saml_auto_provision' => '1',
-			'saml_default_role'   => $role,
-		];
+		$_POST                     = array_merge(
+			[
+				'action'              => 'save_saml_settings',
+				'saml_idp_entity_id'  => self::POSTED_ENTITY,
+				'saml_auto_provision' => '1',
+			],
+			$extraFields
+		);
 		$_REQUEST                  = [ '_wpnonce' => wp_create_nonce( self::NONCE_ACTION ) ];
 
 		return $this->renderSettingsPage();
@@ -539,13 +478,5 @@ final class SettingsPageTest extends WP_UnitTestCase {
 		}
 
 		return $html;
-	}
-
-	private function roleSelectHtml( string $html ): string {
-		$matched = preg_match( '/<select name="saml_default_role".*?<\/select>/s', $html, $matches );
-
-		self::assertSame( 1, $matched );
-
-		return $matches[0];
 	}
 }

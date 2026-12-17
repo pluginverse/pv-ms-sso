@@ -18,7 +18,6 @@ final class SamlSettingsTest extends TestCase {
 				'idp_x509cert'   => '',
 				'button_label'   => '',
 				'auto_provision' => false,
-				'default_role'   => 'subscriber',
 			],
 			SamlSettings::mergeWithDefaults( [] )
 		);
@@ -33,7 +32,6 @@ final class SamlSettingsTest extends TestCase {
 				'idp_x509cert'   => 'MIIC8DCCAdigAwIBAgIQ==',
 				'button_label'   => 'Sign in with OneLogin',
 				'auto_provision' => true,
-				'default_role'   => 'editor',
 			],
 			SamlSettings::mergeWithDefaults( [
 				'enabled'        => true,
@@ -42,7 +40,6 @@ final class SamlSettingsTest extends TestCase {
 				'idp_x509cert'   => "-----BEGIN CERTIFICATE-----\nMIIC8DCCAdigAwIBAgIQ==\n-----END CERTIFICATE-----",
 				'button_label'   => 'Sign in with OneLogin',
 				'auto_provision' => true,
-				'default_role'   => 'editor',
 			] )
 		);
 	}
@@ -54,8 +51,8 @@ final class SamlSettingsTest extends TestCase {
 		);
 	}
 
-	public function testEmptyRoleFallsBackToSubscriber(): void {
-		self::assertSame( 'subscriber', SamlSettings::mergeWithDefaults( [ 'default_role' => '' ] )['default_role'] );
+	public function testRoleStoredByAnEarlierVersionIsDropped(): void {
+		self::assertArrayNotHasKey( 'default_role', SamlSettings::mergeWithDefaults( [ 'default_role' => 'administrator' ] ) );
 	}
 
 	public function testNonStringValuesAreIgnored(): void {
