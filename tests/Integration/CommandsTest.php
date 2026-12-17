@@ -195,6 +195,16 @@ final class CommandsTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function testStatusWarnsWhenTheIdentitySiteOfAnotherNetworkCannotRunSaml(): void {
+		$clientNetworkId = self::factory()->network->create( [ 'domain' => 'cli-client.test', 'path' => '/' ] );
+		$otherSiteId     = self::factory()->blog->create( [ 'path' => '/cli-not-identity/' ] );
+		Settings::save( $clientNetworkId, [ 'enabled' => true, 'idp_blog_id' => $otherSiteId ] );
+
+		( new Commands() )->status( [], [ 'network_id' => (string) $clientNetworkId ] );
+
+		self::assertStringContainsString( 'SAML sign-in is not available through this identity site', implode( "\n", WP_CLI::$warnings ) );
+	}
+
 	public function testStatusStopsEarlyWithoutDatabaseKeyWriteOnInvalidSettingsFilter(): void {
 		$mainSiteId = get_main_site_id( get_current_network_id() );
 		delete_blog_option( $mainSiteId, KeyStore::OPTION_NAME );

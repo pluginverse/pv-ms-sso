@@ -227,6 +227,21 @@ final class SettingsPageTest extends WP_UnitTestCase {
 		];
 	}
 
+	public function testSaysWhenTheIdentitySiteOfAnotherNetworkCannotRunSaml(): void {
+		$otherNetworkId = self::factory()->network->create( [ 'domain' => 'saml-elsewhere.test', 'path' => '/' ] );
+		$otherMainSite  = self::factory()->blog->create( [ 'domain' => 'saml-elsewhere.test', 'path' => '/', 'site_id' => $otherNetworkId ] );
+		$otherSubsite   = self::factory()->blog->create( [ 'domain' => 'saml-elsewhere.test', 'path' => '/team/', 'site_id' => $otherNetworkId ] );
+		update_network_option( $otherNetworkId, 'main_site', $otherMainSite );
+		$notice = 'SAML sign-in is not available through this identity site';
+
+		Settings::save( $otherNetworkId, [ 'enabled' => true, 'idp_blog_id' => $otherMainSite ] );
+		Settings::save( get_current_network_id(), [ 'idp_blog_id' => $otherSubsite ] );
+		self::assertStringContainsString( $notice, $this->renderSettingsPage() );
+
+		Settings::save( get_current_network_id(), [ 'idp_blog_id' => $otherMainSite ] );
+		self::assertStringNotContainsString( $notice, $this->renderSettingsPage() );
+	}
+
 	public function testWarnsAboutMappedRolesTheIdentitySiteDoesNotRegister(): void {
 		SamlSettings::save( get_current_network_id(), [ 'role_map' => [ 'SEO' => [ 'editor', 'retired_role' ] ] ] );
 

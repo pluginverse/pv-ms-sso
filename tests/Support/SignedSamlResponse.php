@@ -34,7 +34,8 @@ final class SignedSamlResponse {
 		string $signingKeyPem,
 		string $signingCertificatePem,
 		?string $audienceOverride = null,
-		array $extraAttributes = []
+		array $extraAttributes = [],
+		?string $nameIdXml = null
 	): string {
 		$spSettings      = SamlProvider::spSettingsArray();
 		$acsUrl          = $spSettings['sp']['assertionConsumerService']['url'];
@@ -52,6 +53,8 @@ final class SignedSamlResponse {
 			$extraAttributeXml .= '</saml:Attribute>';
 		}
 
+		$nameIdXml ??= '<saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">' . $emailAddress . '</saml:NameID>';
+
 		$responseXml = <<<XML
 <samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
     ID="_resp_{$requestId}" Version="2.0" IssueInstant="{$notBefore}" Destination="{$acsUrl}" InResponseTo="{$requestId}">
@@ -60,7 +63,7 @@ final class SignedSamlResponse {
   <saml:Assertion ID="_assertion_{$requestId}" Version="2.0" IssueInstant="{$notBefore}">
     <saml:Issuer>{$spSettings['idp']['entityId']}</saml:Issuer>
     <saml:Subject>
-      <saml:NameID Format="urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress">{$emailAddress}</saml:NameID>
+      {$nameIdXml}
       <saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">
         <saml:SubjectConfirmationData InResponseTo="{$requestId}" NotOnOrAfter="{$notOnOrAfter}" Recipient="{$acsUrl}"/>
       </saml:SubjectConfirmation>

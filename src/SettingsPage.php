@@ -467,6 +467,9 @@ final class SettingsPage {
 		<?php endif; ?>
 		<?php if ( $crossNetwork ) : ?>
 			<div class="notice notice-info"><p><?php esc_html_e( 'This network uses an identity site of another network; the SAML application below belongs to that network\'s identity site.', 'pv-ms-sso' ); ?></p></div>
+			<?php if ( ! SamlFlow::identitySiteRunsSaml( $idpBlogId, $idpNetworkId ) ) : ?>
+				<div class="notice notice-warning"><p><?php esc_html_e( 'SAML sign-in is not available through this identity site: its own network uses another identity site, or has single sign-on turned off.', 'pv-ms-sso' ); ?></p></div>
+			<?php endif; ?>
 		<?php endif; ?>
 		<?php if ( $samlInvalid ) : ?>
 			<div class="notice notice-error inline"><p><?php esc_html_e( 'External single sign-on (SAML) is disabled because the pv_ms_sso/saml_settings filter returned an invalid value.', 'pv-ms-sso' ); ?></p></div>

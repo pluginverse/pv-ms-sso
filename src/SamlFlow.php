@@ -115,8 +115,17 @@ final class SamlFlow {
 	}
 
 	/**
-	 * The button shows when the identity site's network has SAML configured;
-	 * on client sites the network SSO toggle gates every SSO button.
+	 * SAML runs only on a site that its own network uses as identity site, with
+	 * single sign-on enabled there. Another network can designate any site, so
+	 * both are checked wherever SAML is offered or configured.
+	 */
+	public static function identitySiteRunsSaml( int $idpBlogId, int $idpNetworkId ): bool {
+		return Settings::isEnabled( $idpNetworkId ) && Settings::resolveIdpBlogId( $idpNetworkId ) === $idpBlogId;
+	}
+
+	/**
+	 * The button shows when the identity site runs SAML and its network has it
+	 * configured; on client sites the network SSO toggle gates every SSO button.
 	 */
 	public static function samlButtonAvailableForThisSite(): bool {
 		if ( ! \PV\MsSso\saml_library_available() || ! Settings::isEnabled() ) {
@@ -127,7 +136,9 @@ final class SamlFlow {
 		$idpSite       = get_blog_details( $idpBlogId );
 		$idpNetworkId  = $idpSite instanceof \WP_Site ? (int) $idpSite->site_id : 0;
 
-		return $idpNetworkId > 0 && SamlSettings::isConfigured( $idpNetworkId );
+		return $idpNetworkId > 0
+			&& self::identitySiteRunsSaml( $idpBlogId, $idpNetworkId )
+			&& SamlSettings::isConfigured( $idpNetworkId );
 	}
 
 	/** The SAML start URL for the button, correct on both client and IdP sites. */

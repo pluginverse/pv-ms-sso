@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Admit super admins of every network. On installations with several networks, the identity site compared people with its own network's super admins, so super admins of another network were refused on their own sites, and its own super admins were sent to networks that then refused them. The destination network's list now decides.
 - Read SAML attribute names in any capitalization. `displayName`, `firstName`, and `lastName` were ignored, so new accounts were named after the email address, and a person identified only by an `Email` attribute was refused as unknown.
 - Accept SAML responses that repeat an attribute name, as some providers do once per group. They ended in a fatal error.
+- Return to the login screen with an error when a signed SAML response has no usable NameID. It ended in a fatal error.
+- Hide the SAML button on networks whose identity site cannot run SAML, because the network that owns the site uses another identity site or has single sign-on turned off. The button led back to a login form. The settings screen and `wp pv-ms-sso status` now give the reason.
 
 ## [0.4.0] - 2026-12-13
 

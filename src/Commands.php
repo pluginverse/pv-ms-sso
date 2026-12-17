@@ -143,6 +143,10 @@ final class Commands {
 			WP_CLI::warning( sprintf( 'Groups are mapped to roles the identity site does not register, so nobody gets them: %s', implode( ', ', $unregisteredRoles ) ) );
 		}
 
+		if ( $idpNetworkId !== $networkId && ! SamlFlow::identitySiteRunsSaml( $idpBlogId, $idpNetworkId ) ) {
+			WP_CLI::warning( 'SAML sign-in is not available through this identity site: its own network uses another identity site, or has single sign-on turned off.' );
+		}
+
 		if ( KeyStore::SOURCE_INVALID_FILTER === $resolvedKey['source'] ) {
 			WP_CLI::warning( 'pv_ms_sso/signing_key returned an invalid value; tickets cannot be verified until it returns 64 lowercase hexadecimal characters.' );
 		}

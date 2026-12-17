@@ -237,9 +237,18 @@ final class SamlProvider {
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
 		}
 
-		/** @var array<string, array<int, string>> $attributes */
-		$attributes   = $response->getAttributes();
-		$emailAddress = UserMapping::emailAddressFromAssertion( $response->getNameId(), $attributes );
+		try {
+			/** @var array<string, array<int, string>> $attributes */
+			$attributes = $response->getAttributes();
+			$nameId     = $response->getNameId();
+		} catch ( \Exception $exception ) {
+			// A valid signature does not mean a usable NameID: it can be missing, empty, or encrypted.
+			do_action( 'pv_ms_sso/saml_validation_failed', $exception->getMessage(), get_current_user_id() );
+
+			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
+		}
+
+		$emailAddress = UserMapping::emailAddressFromAssertion( $nameId, $attributes );
 		if ( '' === $emailAddress ) {
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_UNKNOWN_USER ) ];
 		}

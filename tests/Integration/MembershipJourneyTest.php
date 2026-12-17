@@ -6,6 +6,8 @@ namespace PV\MsSso\Tests\Integration;
 
 use PV\MsSso\AuthorizeEndpoint;
 use PV\MsSso\ClientFlow;
+use PV\MsSso\SamlFlow;
+use PV\MsSso\SamlSettings;
 use PV\MsSso\Settings;
 use PV\MsSso\Tests\Support\JourneyFixture;
 use PV\MsSso\TrustPolicy;
@@ -149,6 +151,23 @@ final class MembershipJourneyTest extends JourneyFixture {
 		} finally {
 			remove_filter( TrustPolicy::USER_MAY_SSO_FILTER, '__return_true' );
 		}
+	}
+
+	public function testSamlButtonShowsOnlyWhenTheIdentitySiteCanRunSaml(): void {
+		$coastNetworkId    = (int) get_site( $this->sites['Hub'] )->site_id;
+		$mountainNetworkId = (int) get_site( $this->sites['Ridgeview'] )->site_id;
+		SamlSettings::save( $coastNetworkId, [ 'enabled' => true, 'idp_entity_id' => 'https://idp.example.test/metadata', 'idp_sso_url' => 'https://idp.example.test/sso', 'idp_x509cert' => 'CERT==' ] );
+
+		$this->enter( 'Ridgeview' );
+		self::assertTrue( SamlFlow::samlButtonAvailableForThisSite() );
+
+		// A site of the other network that is not that network's own identity site.
+		Settings::save( $mountainNetworkId, [ 'idp_blog_id' => $this->sites['Northcoast'] ] );
+		self::assertFalse( SamlFlow::samlButtonAvailableForThisSite() );
+
+		Settings::save( $mountainNetworkId, [ 'idp_blog_id' => $this->sites['Hub'] ] );
+		Settings::save( $coastNetworkId, [ 'enabled' => false ] );
+		self::assertFalse( SamlFlow::samlButtonAvailableForThisSite() );
 	}
 
 	private function login( string $person ): string {

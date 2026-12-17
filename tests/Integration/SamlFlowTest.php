@@ -539,6 +539,38 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		self::assertSame( 0, $signIns );
 	}
 
+	/** @dataProvider unusableNameIdProvider */
+	public function testASignedResponseWithoutAUsableNameIdIsRefusedAndReported( string $nameIdXml, string $expectedReason ): void {
+		$reasons  = [];
+		$listener = static function ( ?string $reason ) use ( &$reasons ): void {
+			$reasons[] = $reason;
+		};
+
+		add_action( 'pv_ms_sso/saml_validation_failed', $listener );
+		$this->becomeIdpSite();
+		try {
+			[ $requestId, $cookieValue ] = $this->startRequestForClient();
+			$samlResponse                = SignedSamlResponse::build( $requestId, 'nameless@example.org', self::$trustedPrivateKeyPem, self::$trustedCertificatePem, null, [], $nameIdXml );
+			$result                      = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
+		} finally {
+			restore_current_blog();
+			remove_action( 'pv_ms_sso/saml_validation_failed', $listener );
+		}
+
+		self::assertSame( 0, $result['user_id'] );
+		self::assertStringContainsString( SamlProvider::ERROR_INVALID_RESPONSE, $result['redirect_url'] );
+		self::assertSame( [ $expectedReason ], $reasons );
+	}
+
+	/** @return array<string, array{string, string}> */
+	public static function unusableNameIdProvider(): array {
+		return [
+			'missing'   => [ '', 'NameID not found in the assertion of the Response' ],
+			'empty'     => [ '<saml:NameID/>', 'An empty NameID value found' ],
+			'encrypted' => [ '<saml:EncryptedID><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"><xenc:CipherData><xenc:CipherValue>AA==</xenc:CipherValue></xenc:CipherData></xenc:EncryptedData></saml:EncryptedID>', 'No private key available, check settings' ],
+		];
+	}
+
 	public function testAcsLeavesTheRoleOfAnExistingAccountAlone(): void {
 		$this->becomeIdpSite();
 		self::factory()->user->create( [ 'user_email' => 'existing.editor@example.org', 'role' => 'editor' ] );
