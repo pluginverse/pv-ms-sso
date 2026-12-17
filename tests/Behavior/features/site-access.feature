@@ -48,6 +48,15 @@ Feature: Keep existing site access boundaries
       When Alex requests single sign-on to Ridgeview
       Then Ridgeview refuses access
 
+  Rule: An account that WordPress blocks is blocked for single sign-on
+    @SSO-015
+    Scenario: A member marked as spam gets no access to another site
+      Given Alex has roles on Northcoast and Southmountain
+      And Alex has a hub session
+      And Alex has been marked as spam
+      When Alex requests single sign-on to Southmountain
+      Then Southmountain refuses access
+
   Rule: Destination membership is checked again when the user returns
     @SSO-008
     Scenario: A removed role prevents completion of an already started sign-in

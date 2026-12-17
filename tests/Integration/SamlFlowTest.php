@@ -513,6 +513,32 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		self::assertSame( 'configured.owner-1', $newUser->user_login );
 	}
 
+	public function testAnAccountMarkedAsSpamCannotSignIn(): void {
+		$this->mapGroupsToRoles();
+		$userId = $this->createIdentitySiteUser( 'blocked.person@example.org', 'author' );
+		wp_update_user( [ 'ID' => $userId, 'spam' => '1' ] );
+		$signIns  = 0;
+		$listener = static function () use ( &$signIns ): void {
+			$signIns++;
+		};
+
+		add_action( 'pv_ms_sso/saml_login', $listener );
+		$this->becomeIdpSite();
+		try {
+			[ $requestId, $cookieValue ] = $this->startRequestForClient();
+			$result                      = SamlProvider::processSamlResponse( $this->buildSignedResponse( $requestId, 'blocked.person@example.org' ), $cookieValue );
+			$roles                       = array_values( ( new \WP_User( $userId ) )->roles );
+		} finally {
+			restore_current_blog();
+			remove_action( 'pv_ms_sso/saml_login', $listener );
+		}
+
+		self::assertSame( 0, $result['user_id'] );
+		self::assertStringContainsString( 'pv_wpms_sso_error=access_denied', $result['redirect_url'] );
+		self::assertSame( [ 'author' ], $roles );
+		self::assertSame( 0, $signIns );
+	}
+
 	public function testAcsLeavesTheRoleOfAnExistingAccountAlone(): void {
 		$this->becomeIdpSite();
 		self::factory()->user->create( [ 'user_email' => 'existing.editor@example.org', 'role' => 'editor' ] );

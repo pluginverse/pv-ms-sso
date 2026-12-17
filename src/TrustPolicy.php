@@ -17,7 +17,9 @@ use function get_userdata;
 use function in_array;
 use function is_array;
 use function is_user_member_of_blog;
+use function is_wp_error;
 use function strtolower;
+use function wp_authenticate_spam_check;
 use WP_Site;
 
 /**
@@ -105,10 +107,24 @@ final class TrustPolicy {
 	}
 
 	/**
+	 * Whether WordPress refuses this account's password because a super admin
+	 * marked it as spam. Single sign-on must not be a way around that (decision 0023).
+	 */
+	public static function accountIsBlocked( int $userId ): bool {
+		$user = get_userdata( $userId );
+
+		return false !== $user && is_wp_error( wp_authenticate_spam_check( $user ) );
+	}
+
+	/**
 	 * Scope check against a client network's settings. That network's own list
 	 * decides who is a super admin, as it does again at redemption (decision 0022).
 	 */
 	public static function userPassesClientScope( int $userId, int $clientBlogId, int $clientNetworkId ): bool {
+		if ( self::accountIsBlocked( $userId ) ) {
+			return false;
+		}
+
 		$facts = [
 			'is_super_admin' => self::isSuperAdminOfNetwork( $userId, $clientNetworkId ),
 			'is_site_member' => is_user_member_of_blog( $userId, $clientBlogId ),

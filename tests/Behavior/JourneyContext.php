@@ -64,6 +64,11 @@ final class JourneyContext implements Context {
 		}
 	}
 
+	#[Given(':person has been marked as spam')]
+	public function markedAsSpam( string $person ): void {
+		wp_update_user( [ 'ID' => $this->fixture->users[ $person ], 'spam' => '1' ] );
+	}
+
 	#[Given(':person has a hub session')]
 	#[Given(':person already has a hub session')]
 	public function hubSession( string $person ): void {

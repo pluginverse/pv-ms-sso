@@ -254,6 +254,10 @@ final class SamlProvider {
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_UNKNOWN_USER ) ];
 		}
 
+		if ( TrustPolicy::accountIsBlocked( $userId ) ) {
+			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), AuthorizeEndpoint::ERROR_ACCESS_DENIED ) ];
+		}
+
 		RoleMapping::apply(
 			$userId,
 			UserMapping::attributeValues( $attributes, $samlSettings['role_attribute'] ),

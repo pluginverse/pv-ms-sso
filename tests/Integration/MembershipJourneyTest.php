@@ -130,6 +130,27 @@ final class MembershipJourneyTest extends JourneyFixture {
 		self::assertFalse( TrustPolicy::isSuperAdminLogin( $this->login( 'Riley' ) ) );
 	}
 
+	/** @group SSO-015 */
+	public function testAnAccountMarkedAsSpamGetsNoTicketAndCannotRedeemOne(): void {
+		add_user_to_blog( $this->sites['Southmountain'], $this->users['Alex'], 'editor' );
+		$earlierTicket = $this->authorizeFromHub( 'Alex', 'Southmountain' )['ticket'];
+
+		wp_update_user( [ 'ID' => $this->users['Alex'], 'spam' => '1' ] );
+		add_filter( TrustPolicy::USER_MAY_SSO_FILTER, '__return_true' );
+		try {
+			$arguments = $this->authorizeFromHub( 'Alex', 'Southmountain' );
+			self::assertSame( 'access_denied', $arguments['error'] );
+			self::assertArrayNotHasKey( 'ticket', $arguments );
+
+			$this->enter( 'Southmountain' );
+			$redeemed = ClientFlow::verifyAndConsumeTicket( $earlierTicket, 'super-admin-state' );
+			self::assertInstanceOf( WP_Error::class, $redeemed );
+			self::assertSame( ClientFlow::ERROR_NOT_ALLOWED, $redeemed->get_error_code() );
+		} finally {
+			remove_filter( TrustPolicy::USER_MAY_SSO_FILTER, '__return_true' );
+		}
+	}
+
 	private function login( string $person ): string {
 		return get_userdata( $this->users[ $person ] )->user_login;
 	}

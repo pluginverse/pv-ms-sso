@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Security
 
 - Never give an account created on a first SAML sign-in the login name of a super admin. WordPress lists super admins by login name, and the list can hold a name that has no account. WP Multi Network puts `admin` on the list of every network it creates, so on an installation without an `admin` account, the first person to sign in as `admin@example.org` became a super admin of those networks. Such a name now gets a number, as names in use already did.
+- Refuse single sign-on to accounts that a super admin marked as spam. WordPress refuses their password, but a SAML sign-in or an open identity-site session still let them in. Sessions that are already open last until they expire.
 
 ### Fixed
 

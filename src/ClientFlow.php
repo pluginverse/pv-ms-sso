@@ -238,6 +238,10 @@ final class ClientFlow {
 	 * network, or member of this site).
 	 */
 	private static function userMayRedeemHere( int $userId ): bool {
+		if ( TrustPolicy::accountIsBlocked( $userId ) ) {
+			return false;
+		}
+
 		$facts = [
 			'is_super_admin' => is_super_admin( $userId ),
 			'is_site_member' => is_user_member_of_blog( $userId, get_current_blog_id() ),
