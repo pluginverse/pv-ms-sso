@@ -55,6 +55,15 @@ final class JourneyContext implements Context {
 		add_user_to_blog( $this->fixture->sites[ $site ], $this->fixture->users[ $person ], 'editor' );
 	}
 
+	#[Given(":person is a super admin of :site's network only")]
+	public function superAdminOfOneNetwork( string $person, string $site ): void {
+		$adminNetworkId  = (int) get_site( $this->fixture->sites[ $site ] )->site_id;
+		$superAdminLogin = get_userdata( $this->fixture->users[ $person ] )->user_login;
+		foreach ( get_networks( [ 'fields' => 'ids' ] ) as $networkId ) {
+			update_network_option( (int) $networkId, 'site_admins', (int) $networkId === $adminNetworkId ? [ $superAdminLogin ] : [] );
+		}
+	}
+
 	#[Given(':person has a hub session')]
 	#[Given(':person already has a hub session')]
 	public function hubSession( string $person ): void {

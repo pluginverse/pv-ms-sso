@@ -1,7 +1,7 @@
 ---
 title: "Plan: Support super admins of every network"
 description: Issue tickets by the destination network's super-admin list, and document how the plugin works with WP Multi Network.
-status: approved
+status: done
 date: 2026-12-17
 size: bounded
 specs: ["single-sign-on", "saml-sso"]
@@ -50,7 +50,8 @@ Tests: membership journeys for both kinds of super admin under both scopes, the 
 ## Docs impact
 
 - `README.md`: a section on several networks. `readme.txt`: a question about WP Multi Network.
-- `docs/guides/customizing.md`, `.wordpress-org/screenshot-4.png`: which super admins the group map leaves alone.
+- `docs/guides/customizing.md`, `.wordpress-org/screenshot-4.png`: name which super admins the group map leaves alone.
+- `docs/guides/security.md`: the privilege escalation row.
 - `CHANGELOG.md`: one line.
 
 ## Decisions

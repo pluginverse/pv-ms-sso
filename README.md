@@ -65,7 +65,23 @@ Composer deployments replace `pluginverse/pv-wpms-sso` with `pluginverse/pv-ms-s
 | Automatic sign-in | on (sign in at once) / off (show "Continue as {name}") | on |
 | Button label | free text | "Sign in with {network name}" |
 
-For cross-network SSO with wp-multi-network on the same database, point each participating network at the same identity site. Check **Who can use single sign-on** on each destination network, since those settings control access to its sites.
+### Several networks (WP Multi Network)
+
+One installation can hold several networks, usually managed with [WP Multi Network](https://wordpress.org/plugins/wp-multi-network/). To sign in once for all of them:
+
+1. **Network Activate this plugin on every network that takes part.** WordPress activates plugins per network, and a new network starts without this one.
+2. On each network, under **Settings → SSO**, choose the same identity site: the ID of one site, which may belong to another network.
+3. Set **Who can use single sign-on** on each network. A network's own setting controls access to its sites.
+
+What the networks share, and what they do not:
+
+| | Scope |
+|---|---|
+| User accounts | The whole installation. An account created on a first SAML sign-in exists for every network. |
+| Roles | One site. [Roles from groups](#external-sso-saml) apply to the identity site; [code can set them on other sites](docs/guides/customizing.md#roles-on-other-sites-or-your-own-rule). |
+| Super admins | One network. Someone counts as a super admin only for sites of the networks that list them. |
+| SSO settings | One network. |
+| SAML settings | The network the identity site belongs to. If you move that site to another network, enter them again there. |
 
 After saving, sign in on the identity site and open another site's `wp-login.php` over HTTPS. With an eligible account, expect automatic sign-in or the **Continue as** button, depending on the destination network's settings. `wp pv-ms-sso status --url=https://client.example.com` shows the effective settings for that site.
 
@@ -80,7 +96,7 @@ Setup, under **Network Admin → Settings → SSO → External single sign-on (S
 1. Enable it and paste the three IdP application values (entity ID, single sign-on URL, X.509 certificate).
 2. Copy the shown **metadata URL** and **ACS URL** into the OneLogin application (SAML 2.0 connector). Set the NameID to email and keep the default *Sign SAML Response* (message-signed, RSA-SHA256).
 3. Pick a button label (default "Sign in with OneLogin") and decide whether unknown emails may auto-provision network users (off by default). New accounts are Subscribers on the identity site.
-4. Optional: under **Roles from groups**, list groups from your provider and the WordPress roles each one gives. Someone in several groups gets all of their roles. Once a group is listed, every SAML sign-in replaces the person's roles on the identity site, and anyone without a listed group becomes a Subscriber. Super admins are never changed. See [provider notes and roles on other sites](docs/guides/customizing.md#give-people-roles-from-their-identity-provider-groups).
+4. Optional: under **Roles from groups**, list groups from your provider and the WordPress roles each one gives. Someone in several groups gets all of their roles. Once a group is listed, every SAML sign-in replaces the person's roles on the identity site, and anyone without a listed group becomes a Subscriber. Super admins of the identity site's network are never changed. See [provider notes and roles on other sites](docs/guides/customizing.md#give-people-roles-from-their-identity-provider-groups).
 
 Users signing in through SAML pass the same destination-network scope as everyone else — set **Who can use single sign-on** to `network_users` or `site_members` when the IdP is the front door.
 

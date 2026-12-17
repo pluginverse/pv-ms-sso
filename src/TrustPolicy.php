@@ -7,8 +7,10 @@ namespace PV\MsSso;
 use function apply_filters;
 use function get_blog_details;
 use function get_current_blog_id;
+use function get_network_option;
 use function get_userdata;
-use function is_super_admin;
+use function in_array;
+use function is_array;
 use function is_user_member_of_blog;
 use WP_Site;
 
@@ -54,13 +56,30 @@ final class TrustPolicy {
 	}
 
 	/**
-	 * Scope check against a client network's settings. Super-admincy is
-	 * evaluated in the current (IdP) network context — that is where the
-	 * user's session lives (decision 0004).
+	 * What core's is_super_admin() answers for the current network, for any
+	 * network of the install. Users are shared by all networks, but each network
+	 * keeps its own list of super admins; a $super_admins override in
+	 * wp-config.php applies to every network.
+	 */
+	public static function isSuperAdminOfNetwork( int $userId, int $networkId ): bool {
+		$user = get_userdata( $userId );
+		if ( false === $user ) {
+			return false;
+		}
+
+		// 'admin' is core's own default for a network without a list.
+		$superAdminLogins = $GLOBALS['super_admins'] ?? get_network_option( $networkId, 'site_admins', [ 'admin' ] );
+
+		return is_array( $superAdminLogins ) && in_array( $user->user_login, $superAdminLogins, true );
+	}
+
+	/**
+	 * Scope check against a client network's settings. That network's own list
+	 * decides who is a super admin, as it does again at redemption (decision 0022).
 	 */
 	public static function userPassesClientScope( int $userId, int $clientBlogId, int $clientNetworkId ): bool {
 		$facts = [
-			'is_super_admin' => is_super_admin( $userId ),
+			'is_super_admin' => self::isSuperAdminOfNetwork( $userId, $clientNetworkId ),
 			'is_site_member' => is_user_member_of_blog( $userId, $clientBlogId ),
 			'user_exists'    => (bool) get_userdata( $userId ),
 		];

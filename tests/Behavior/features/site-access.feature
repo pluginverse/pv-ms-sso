@@ -33,6 +33,21 @@ Feature: Keep existing site access boundaries
       When Alex requests single sign-on to Ridgeview
       Then Ridgeview refuses access
 
+  Rule: Each network decides who its super admins are
+    @SSO-013
+    Scenario: A super admin of one network reaches its sites without a role there
+      Given Morgan is a super admin of Ridgeview's network only
+      And Morgan has a hub session
+      When Morgan requests single sign-on to Ridgeview
+      Then Morgan receives access to Ridgeview
+
+    @SSO-014
+    Scenario: A super admin of the identity site's network has no special access to another network
+      Given Alex is a super admin of Northcoast's network only
+      And Alex has a hub session
+      When Alex requests single sign-on to Ridgeview
+      Then Ridgeview refuses access
+
   Rule: Destination membership is checked again when the user returns
     @SSO-008
     Scenario: A removed role prevents completion of an already started sign-in

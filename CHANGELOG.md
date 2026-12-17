@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Give people roles on the identity site from their identity-provider groups. Under **Network Admin → Settings → SSO → Roles from groups**, or with `role_attribute` and `role_map` in `pv_ms_sso/saml_settings`, list groups and the roles each one gives. Every SAML sign-in then replaces the person's roles with those of all their listed groups, or with Subscriber when none is listed. Super admins are never changed, and without a list no roles change. While a list exists, a SAML sign-in lasts at most 12 hours on the identity site.
+- Give people roles on the identity site from their identity-provider groups. Under **Network Admin → Settings → SSO → Roles from groups**, or with `role_attribute` and `role_map` in `pv_ms_sso/saml_settings`, list groups and the roles each one gives. Every SAML sign-in then replaces the person's roles with those of all their listed groups, or with Subscriber when none is listed. Super admins of the identity site's network are never changed, and without a list no roles change. While a list exists, a SAML sign-in lasts at most 12 hours on the identity site.
 - Pass the verified assertion's attributes to `pv_ms_sso/saml_login` as a third argument.
 
 ### Changed
@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- Admit super admins of every network. On installations with several networks, the identity site compared people with its own network's super admins, so super admins of another network were refused on their own sites, and its own super admins were sent to networks that then refused them. The destination network's list now decides.
 - Read SAML attribute names in any capitalization. `displayName`, `firstName`, and `lastName` were ignored, so new accounts were named after the email address, and a person identified only by an `Email` attribute was refused as unknown.
 - Accept SAML responses that repeat an attribute name, as some providers do once per group. They ended in a fatal error.
 

@@ -96,18 +96,13 @@ final class LocalSessionBridge {
 
 	/** Super admin status is per network: check the source network and every enabled network using this hub. */
 	private static function isSuperAdminUnderHub( WP_User $user, int $sourceNetworkId, int $hubBlogId ): bool {
-		if ( get_current_network_id() === $sourceNetworkId && is_super_admin( $user->ID ) ) {
-			return true;
-		}
-		if ( isset( $GLOBALS['super_admins'] ) && is_array( $GLOBALS['super_admins'] )
-			&& in_array( $user->user_login, $GLOBALS['super_admins'], true ) ) {
+		if ( TrustPolicy::isSuperAdminOfNetwork( $user->ID, $sourceNetworkId ) ) {
 			return true;
 		}
 		$networkIds = get_networks( [ 'fields' => 'ids' ] );
 		foreach ( is_array( $networkIds ) ? $networkIds : [] as $networkId ) {
-			$networkId        = (int) $networkId;
-			$superAdminLogins = get_network_option( $networkId, 'site_admins', [] );
-			if ( is_array( $superAdminLogins ) && in_array( $user->user_login, $superAdminLogins, true )
+			$networkId = (int) $networkId;
+			if ( TrustPolicy::isSuperAdminOfNetwork( $user->ID, $networkId )
 				&& Settings::isEnabled( $networkId ) && Settings::resolveIdpBlogId( $networkId ) === $hubBlogId ) {
 				return true;
 			}

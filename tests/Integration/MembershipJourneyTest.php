@@ -6,7 +6,9 @@ namespace PV\MsSso\Tests\Integration;
 
 use PV\MsSso\AuthorizeEndpoint;
 use PV\MsSso\ClientFlow;
+use PV\MsSso\Settings;
 use PV\MsSso\Tests\Support\JourneyFixture;
+use PV\MsSso\TrustPolicy;
 use WP_REST_Request;
 use WP_Error;
 
@@ -48,6 +50,77 @@ final class MembershipJourneyTest extends JourneyFixture {
 			'network local cannot cross networks' => [ 'Alex', [ 'Northcoast', 'Southmountain' ], 'Ridgeview', false ],
 			'cross network member' => [ 'Riley', [ 'Northcoast', 'Ridgeview' ], 'Ridgeview', true ],
 		];
+	}
+
+	/**
+	 * Super admins are listed per network, so the destination's list decides (decision 0022).
+	 *
+	 * @group SSO-013
+	 * @group SSO-014
+	 * @dataProvider scopesAdmittingSuperAdmins
+	 */
+	public function testDestinationNetworkDecidesWhoIsSuperAdmin( string $scope ): void {
+		$coastNetworkId    = (int) get_site( $this->sites['Hub'] )->site_id;
+		$mountainNetworkId = (int) get_site( $this->sites['Ridgeview'] )->site_id;
+		update_network_option( $coastNetworkId, 'site_admins', [ $this->login( 'Alex' ) ] );
+		update_network_option( $mountainNetworkId, 'site_admins', [ $this->login( 'Morgan' ) ] );
+		foreach ( [ $coastNetworkId, $mountainNetworkId ] as $networkId ) {
+			Settings::save( $networkId, [ 'scope' => $scope ] );
+		}
+
+		foreach ( [ 'Morgan' => 'Ridgeview', 'Alex' => 'Northcoast' ] as $superAdmin => $ownSite ) {
+			$arguments = $this->authorizeFromHub( $superAdmin, $ownSite );
+			self::assertArrayHasKey( 'ticket', $arguments, "$superAdmin must reach $ownSite." );
+			$this->enter( $ownSite );
+			$ticket = ClientFlow::verifyAndConsumeTicket( $arguments['ticket'], 'super-admin-state' );
+			self::assertNotInstanceOf( WP_Error::class, $ticket );
+			self::assertSame( $this->users[ $superAdmin ], $ticket->userId );
+		}
+
+		foreach ( [ 'Morgan' => 'Northcoast', 'Alex' => 'Ridgeview' ] as $superAdmin => $otherNetworksSite ) {
+			$arguments = $this->authorizeFromHub( $superAdmin, $otherNetworksSite );
+			self::assertArrayNotHasKey( 'ticket', $arguments, "$superAdmin must not get a ticket for $otherNetworksSite." );
+			self::assertSame( 'access_denied', $arguments['error'] );
+		}
+	}
+
+	public static function scopesAdmittingSuperAdmins(): array {
+		return [
+			'super admins only'             => [ Settings::SCOPE_SUPER_ADMINS ],
+			'site members and super admins' => [ Settings::SCOPE_SITE_MEMBERS ],
+		];
+	}
+
+	public function testSuperAdminListFollowsWordPressForEveryNetwork(): void {
+		$mountainNetworkId = (int) get_site( $this->sites['Ridgeview'] )->site_id;
+		update_network_option( $mountainNetworkId, 'site_admins', [ $this->login( 'Morgan' ) ] );
+		self::assertTrue( TrustPolicy::isSuperAdminOfNetwork( $this->users['Morgan'], $mountainNetworkId ) );
+		self::assertFalse( TrustPolicy::isSuperAdminOfNetwork( $this->users['Morgan'], get_current_network_id() ) );
+		self::assertFalse( TrustPolicy::isSuperAdminOfNetwork( 0, $mountainNetworkId ) );
+
+		$originalOverride = $GLOBALS['super_admins'] ?? null;
+		try {
+			$GLOBALS['super_admins'] = [ $this->login( 'Alex' ) ];
+			self::assertTrue( TrustPolicy::isSuperAdminOfNetwork( $this->users['Alex'], $mountainNetworkId ) );
+			self::assertFalse( TrustPolicy::isSuperAdminOfNetwork( $this->users['Morgan'], $mountainNetworkId ) );
+		} finally {
+			$GLOBALS['super_admins'] = $originalOverride;
+		}
+	}
+
+	private function login( string $person ): string {
+		return get_userdata( $this->users[ $person ] )->user_login;
+	}
+
+	/** @return array<string, string> query arguments of the redirect back to the destination */
+	private function authorizeFromHub( string $person, string $destination ): array {
+		$this->enter( 'Hub', $this->users[ $person ] );
+		$request = new WP_REST_Request( 'GET', '/pv-wpms-sso/v1/authorize' );
+		$request->set_param( 'client_blog_id', $this->sites[ $destination ] );
+		$request->set_param( 'state', 'super-admin-state' );
+		parse_str( (string) parse_url( AuthorizeEndpoint::handleRequest( $request )->get_headers()['Location'], PHP_URL_QUERY ), $arguments );
+
+		return $arguments;
 	}
 
 	/** @group SSO-008 */

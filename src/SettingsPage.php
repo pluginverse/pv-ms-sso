@@ -22,13 +22,12 @@ use function esc_url;
 use function esc_url_raw;
 use function get_blog_details;
 use function get_current_network_id;
-use function get_network_option;
+use function get_current_user_id;
 use function get_site_url;
 use function implode;
 use function in_array;
 use function is_array;
 use function is_string;
-use function is_super_admin;
 use function map_deep;
 use function network_admin_url;
 use function plugins_url;
@@ -41,7 +40,6 @@ use function sanitize_textarea_field;
 use function sprintf;
 use function switch_to_blog;
 use function wp_enqueue_script;
-use function wp_get_current_user;
 use function wp_unslash;
 use WP_Site;
 
@@ -120,7 +118,7 @@ final class SettingsPage {
 		$settings            = $resolvedSettings['settings'];
 		$idpBlogId           = Settings::resolveIdpBlogIdFromConfigured( $networkId, $settings['idp_blog_id'] );
 		$idpNetworkId        = self::networkIdForBlog( $idpBlogId, $networkId );
-		$canManageIdpNetwork = $idpNetworkId === $networkId || self::currentUserIsSuperAdminOfNetwork( $idpNetworkId );
+		$canManageIdpNetwork = $idpNetworkId === $networkId || TrustPolicy::isSuperAdminOfNetwork( get_current_user_id(), $idpNetworkId );
 		$idpSiteUrl          = get_site_url( $idpBlogId );
 		$resolvedKey         = KeyStore::resolveForBlog( $idpBlogId );
 		$fingerprint         = KeyStore::fingerprint( $resolvedKey['key'] );
@@ -335,7 +333,7 @@ final class SettingsPage {
 		if ( 'rotate_key' === $postedAction ) {
 			$idpBlogId    = Settings::resolveIdpBlogId( $networkId );
 			$idpNetworkId = self::networkIdForBlog( $idpBlogId, $networkId );
-			if ( $idpNetworkId !== $networkId && ! self::currentUserIsSuperAdminOfNetwork( $idpNetworkId ) ) {
+			if ( $idpNetworkId !== $networkId && ! TrustPolicy::isSuperAdminOfNetwork( get_current_user_id(), $idpNetworkId ) ) {
 				return [
 					'type'    => 'error',
 					'message' => __( 'The identity site belongs to another network; only super admins of that network may rotate its signing key.', 'pv-ms-sso' ),
@@ -553,7 +551,7 @@ final class SettingsPage {
 		$idpBlogId    = Settings::resolveIdpBlogId( $currentNetworkId );
 		$idpNetworkId = self::networkIdForBlog( $idpBlogId, $currentNetworkId );
 
-		if ( $idpNetworkId !== $currentNetworkId && ! self::currentUserIsSuperAdminOfNetwork( $idpNetworkId ) ) {
+		if ( $idpNetworkId !== $currentNetworkId && ! TrustPolicy::isSuperAdminOfNetwork( get_current_user_id(), $idpNetworkId ) ) {
 			return [
 				'type'    => 'error',
 				'message' => __( 'The identity site belongs to another network; only super admins of that network may edit its SAML application.', 'pv-ms-sso' ),
@@ -653,7 +651,7 @@ final class SettingsPage {
 		?>
 		<h3><?php esc_html_e( 'Roles from groups', 'pv-ms-sso' ); ?></h3>
 		<p><?php esc_html_e( 'Give people WordPress roles on the identity site based on their groups at your provider. Someone in several of these groups gets all of their roles. Leave the list empty to manage roles in WordPress.', 'pv-ms-sso' ); ?></p>
-		<p><strong><?php esc_html_e( 'Once a group is listed, every sign-in through your provider replaces the person\'s roles, including roles given by hand. Anyone without a listed group becomes a Subscriber. Super admins are never changed.', 'pv-ms-sso' ); ?></strong></p>
+		<p><strong><?php esc_html_e( 'Once a group is listed, every sign-in through your provider replaces the person\'s roles, including roles given by hand. Anyone without a listed group becomes a Subscriber. Super admins of the identity site\'s network are never changed.', 'pv-ms-sso' ); ?></strong></p>
 
 		<table class="form-table" role="presentation">
 			<tr>
@@ -720,29 +718,5 @@ final class SettingsPage {
 		$site = get_blog_details( $blogId );
 
 		return $site instanceof WP_Site ? (int) $site->site_id : $fallbackNetworkId;
-	}
-
-	/**
-	 * Super-admin membership is per network in wp-multi-network installs.
-	 * Verify the current user is a super admin of $networkId specifically
-	 * (or listed in the global $super_admins override).
-	 */
-	private static function currentUserIsSuperAdminOfNetwork( int $networkId ): bool {
-		if ( get_current_network_id() === $networkId ) {
-			return is_super_admin();
-		}
-
-		$currentUser = wp_get_current_user();
-		if ( ! $currentUser->exists() ) {
-			return false;
-		}
-
-		if ( isset( $GLOBALS['super_admins'] ) && is_array( $GLOBALS['super_admins'] ) ) {
-			return in_array( $currentUser->user_login, $GLOBALS['super_admins'], true );
-		}
-
-		$superAdminLogins = get_network_option( $networkId, 'site_admins', [] );
-
-		return is_array( $superAdminLogins ) && in_array( $currentUser->user_login, $superAdminLogins, true );
 	}
 }

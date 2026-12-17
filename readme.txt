@@ -66,7 +66,11 @@ No. Sign-out is per site. Right after signing out, the login page offers "Contin
 
 = Which role does someone get after a first SAML sign-in? =
 
-Subscriber, unless a super admin has mapped one of their provider groups to other roles. With such a list, roles on the identity site are updated at every SAML sign-in, and someone in none of the listed groups is a Subscriber. Super admins are never changed.
+Subscriber, unless a super admin has mapped one of their provider groups to other roles. With such a list, roles on the identity site are updated at every SAML sign-in, and someone in none of the listed groups is a Subscriber. Super admins of the identity site's network are never changed.
+
+= Does it work with WP Multi Network? =
+
+Yes. Network Activate this plugin on every network that takes part, because WordPress activates plugins per network, and choose the same identity site on each. User accounts are shared by all networks. Each network has its own super admins and decides who may use single sign-on on its sites.
 
 = Can different networks use different identity sites? =
 

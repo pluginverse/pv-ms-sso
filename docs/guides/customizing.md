@@ -115,7 +115,7 @@ Accounts created on a first SAML sign-in are Subscribers on the identity site ([
 
 Someone in several listed groups gets all of their roles. WordPress adds up the capabilities of those roles, with one exception: a role that sets a capability to `false` removes it from the roles before it.
 
-Super admins are never changed, so a wrong map cannot lock you out. An empty map leaves all roles to WordPress.
+Super admins of the identity site's network are never changed, so a wrong map cannot lock you out. An empty map leaves all roles to WordPress.
 
 ### Provider notes
 
