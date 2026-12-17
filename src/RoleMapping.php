@@ -15,7 +15,6 @@ use function array_unique;
 use function array_values;
 use function get_userdata;
 use function in_array;
-use function is_super_admin;
 use function translate_user_role;
 use function wp_roles;
 
@@ -61,7 +60,7 @@ final class RoleMapping {
 	 * @param RoleMap $roleMap
 	 */
 	public static function apply( int $userId, array $groupNames, array $roleMap ): void {
-		if ( [] === $roleMap || is_super_admin( $userId ) ) {
+		if ( [] === $roleMap || TrustPolicy::isSuperAdminOfNetwork( $userId, Settings::networkIdOfThisSite() ) ) {
 			return;
 		}
 

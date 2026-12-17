@@ -14,7 +14,6 @@ use function esc_url;
 use function esc_url_raw;
 use function explode;
 use function get_current_blog_id;
-use function get_current_network_id;
 use function get_network;
 use function get_site_url;
 use function implode;
@@ -241,7 +240,7 @@ final class LoginScreen {
 			);
 
 			if ( null === $sessionHint ) {
-				$network     = get_network( get_current_network_id() );
+				$network     = get_network( Settings::networkIdOfThisSite() );
 				$networkName = null === $network ? '' : (string) $network->site_name;
 				$customLabel = self::customLabel();
 
@@ -362,7 +361,7 @@ final class LoginScreen {
 	}
 
 	private static function customLabel(): string {
-		$settings = Settings::forNetwork( get_current_network_id() );
+		$settings = Settings::forNetwork( Settings::networkIdOfThisSite() );
 
 		return $settings['button_label'];
 	}

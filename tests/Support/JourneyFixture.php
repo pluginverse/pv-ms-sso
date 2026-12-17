@@ -43,6 +43,11 @@ class JourneyFixture extends WP_UnitTestCase {
 		wp_set_current_user( $userId );
 	}
 
+	/** Other code called WP Multi Network's switch_to_network() and did not switch back. */
+	protected function leaveNetworkSwitchedToThatOf( string $siteName ): void {
+		$GLOBALS['current_site'] = get_network( (int) get_site( $this->sites[ $siteName ] )->site_id );
+	}
+
 	public function tearDown(): void {
 		unset( $_COOKIE[ LOGGED_IN_COOKIE ] );
 		$GLOBALS['current_site'] = $this->originalNetwork;

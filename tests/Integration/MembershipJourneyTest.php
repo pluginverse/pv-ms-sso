@@ -86,6 +86,49 @@ final class MembershipJourneyTest extends JourneyFixture {
 		}
 	}
 
+	/**
+	 * @group SSO-013
+	 * @group SSO-014
+	 * @dataProvider scopesAdmittingSuperAdmins
+	 */
+	public function testALeftoverNetworkSwitchDoesNotChangeWhoGetsIn( string $scope ): void {
+		$coastNetworkId    = (int) get_site( $this->sites['Hub'] )->site_id;
+		$mountainNetworkId = (int) get_site( $this->sites['Ridgeview'] )->site_id;
+		update_network_option( $coastNetworkId, 'site_admins', [ $this->login( 'Alex' ) ] );
+		update_network_option( $mountainNetworkId, 'site_admins', [ $this->login( 'Morgan' ), $this->login( 'Alex' ) ] );
+		Settings::save( $mountainNetworkId, [ 'scope' => $scope ] );
+		Settings::save( $coastNetworkId, [ 'scope' => $scope ] );
+		$ownSuperAdmin    = $this->authorizeFromHub( 'Morgan', 'Ridgeview' )['ticket'];
+		$formerSuperAdmin = $this->authorizeFromHub( 'Alex', 'Ridgeview' )['ticket'];
+		update_network_option( $mountainNetworkId, 'site_admins', [ $this->login( 'Morgan' ) ] );
+
+		$this->enter( 'Ridgeview' );
+		$this->leaveNetworkSwitchedToThatOf( 'Hub' );
+
+		$ticket = ClientFlow::verifyAndConsumeTicket( $ownSuperAdmin, 'super-admin-state' );
+		self::assertNotInstanceOf( WP_Error::class, $ticket, 'A super admin of the site\'s own network must get in.' );
+		$refused = ClientFlow::verifyAndConsumeTicket( $formerSuperAdmin, 'super-admin-state' );
+		self::assertInstanceOf( WP_Error::class, $refused, 'A super admin of the other network must not get in.' );
+		self::assertSame( ClientFlow::ERROR_NOT_ALLOWED, $refused->get_error_code() );
+	}
+
+	public function testALeftoverNetworkSwitchDoesNotChangeTheSettingsOfASite(): void {
+		$coastNetworkId    = (int) get_site( $this->sites['Hub'] )->site_id;
+		$mountainNetworkId = (int) get_site( $this->sites['Ridgeview'] )->site_id;
+		Settings::save( $coastNetworkId, [ 'enabled' => false, 'idp_blog_id' => $this->sites['Northcoast'], 'auto_sign_in' => false, 'scope' => Settings::SCOPE_NETWORK_USERS ] );
+
+		$this->enter( 'Ridgeview' );
+		$this->leaveNetworkSwitchedToThatOf( 'Hub' );
+
+		self::assertSame( $mountainNetworkId, Settings::networkIdOfThisSite() );
+		self::assertTrue( Settings::isEnabled() );
+		self::assertTrue( Settings::autoSignIn() );
+		self::assertSame( Settings::SCOPE_SITE_MEMBERS, Settings::scope() );
+		self::assertSame( $this->sites['Hub'], ClientFlow::idpBlogIdForThisSite() );
+		self::assertTrue( ClientFlow::ssoAvailableForThisSite() );
+		self::assertSame( $coastNetworkId, get_current_network_id(), 'The other code\'s switch must stay in place.' );
+	}
+
 	public static function scopesAdmittingSuperAdmins(): array {
 		return [
 			'super admins only'             => [ Settings::SCOPE_SUPER_ADMINS ],

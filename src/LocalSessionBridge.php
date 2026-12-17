@@ -46,7 +46,7 @@ final class LocalSessionBridge {
 			return $redirectTo;
 		}
 		$hubBlogId = ClientFlow::idpBlogIdForThisSite();
-		if ( ! self::userMayHandOff( $user, $sourceBlogId, get_current_network_id(), $hubBlogId ) ) {
+		if ( ! self::userMayHandOff( $user, $sourceBlogId, Settings::networkIdOfThisSite(), $hubBlogId ) ) {
 			return $redirectTo;
 		}
 		$url = self::loginUrl(
@@ -239,7 +239,7 @@ final class LocalSessionBridge {
 		}
 
 		$user = get_userdata( $cookieUserId );
-		if ( ! $user instanceof WP_User || ! self::userMayHandOff( $user, $sourceBlogId, get_current_network_id(), $hubBlogId ) ) {
+		if ( ! $user instanceof WP_User || ! self::userMayHandOff( $user, $sourceBlogId, Settings::networkIdOfThisSite(), $hubBlogId ) ) {
 			return self::error();
 		}
 

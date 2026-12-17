@@ -16,6 +16,7 @@ use function get_blog_details;
 use function get_current_network_id;
 use function get_main_site_id;
 use function get_network_option;
+use function get_site;
 use function has_filter;
 use function implode;
 use function is_array;
@@ -148,17 +149,29 @@ final class Settings {
 		return self::readFilterForNetwork( $networkId )['source'];
 	}
 
+	/**
+	 * The network the current site belongs to. get_current_network_id() answers
+	 * for whatever network was switched to last, and code that calls WP Multi
+	 * Network's switch_to_network() may not have switched back. A sign-in must
+	 * not follow another network's settings or super admins because of that.
+	 */
+	public static function networkIdOfThisSite(): int {
+		$site = get_site();
+
+		return $site instanceof WP_Site && (int) $site->site_id > 0 ? (int) $site->site_id : get_current_network_id();
+	}
+
 	public static function isEnabled( ?int $networkId = null ): bool {
-		return self::forNetwork( $networkId ?? get_current_network_id() )['enabled'];
+		return self::forNetwork( $networkId ?? self::networkIdOfThisSite() )['enabled'];
 	}
 
 	/** Sign in at once when the login-page session check finds a session (decision 0012). */
 	public static function autoSignIn( ?int $networkId = null ): bool {
-		return self::forNetwork( $networkId ?? get_current_network_id() )['auto_sign_in'];
+		return self::forNetwork( $networkId ?? self::networkIdOfThisSite() )['auto_sign_in'];
 	}
 
 	public static function scope( ?int $networkId = null ): string {
-		return self::forNetwork( $networkId ?? get_current_network_id() )['scope'];
+		return self::forNetwork( $networkId ?? self::networkIdOfThisSite() )['scope'];
 	}
 
 	/**

@@ -349,6 +349,19 @@ final class LocalSessionBridgeTest extends JourneyFixture {
 	}
 
 	/** @group SSO-009 */
+	public function testALeftoverNetworkSwitchDoesNotChangeWhoIsHandedOff(): void {
+		add_user_to_blog( $this->sites['Northcoast'], $this->users['Riley'], 'editor' );
+		add_user_to_blog( $this->sites['Ridgeview'], $this->users['Riley'], 'editor' );
+		$mountainNetworkId = (int) get_site( $this->sites['Ridgeview'] )->site_id;
+		Settings::save( $mountainNetworkId, [ 'scope' => Settings::SCOPE_SUPER_ADMINS ] );
+
+		$this->enter( 'Northcoast', $this->users['Riley'] );
+		$this->leaveNetworkSwitchedToThatOf( 'Ridgeview' );
+
+		self::assertStringContainsString( 'bridge_start', (string) LocalSessionBridge::filterLoginRedirect( admin_url(), '', get_userdata( $this->users['Riley'] ) ) );
+	}
+
+	/** @group SSO-009 */
 	public function testPlatformFilterDecidesHandOff(): void {
 		add_user_to_blog( $this->sites['Northcoast'], $this->users['Casey'], 'editor' );
 		add_filter( LocalSessionBridge::HAND_OFF_FILTER, '__return_true' );

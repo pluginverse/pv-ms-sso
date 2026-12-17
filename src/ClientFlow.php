@@ -12,13 +12,11 @@ use function do_action;
 use function esc_url_raw;
 use function get_blog_details;
 use function get_current_blog_id;
-use function get_current_network_id;
 use function get_site_url;
 use function get_userdata;
 use function hash_equals;
 use function is_ssl;
 use function is_string;
-use function is_super_admin;
 use function is_user_member_of_blog;
 use function is_wp_error;
 use function restore_current_blog;
@@ -69,7 +67,7 @@ final class ClientFlow {
 	}
 
 	public static function idpBlogIdForThisSite(): int {
-		return Settings::resolveIdpBlogId( get_current_network_id() );
+		return Settings::resolveIdpBlogId( Settings::networkIdOfThisSite() );
 	}
 
 	/**
@@ -243,7 +241,7 @@ final class ClientFlow {
 		}
 
 		$facts = [
-			'is_super_admin' => is_super_admin( $userId ),
+			'is_super_admin' => TrustPolicy::isSuperAdminOfNetwork( $userId, Settings::networkIdOfThisSite() ),
 			'is_site_member' => is_user_member_of_blog( $userId, get_current_blog_id() ),
 			'user_exists'    => true,
 		];

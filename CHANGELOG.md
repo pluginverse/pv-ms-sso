@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Hide the SAML button on networks whose identity site cannot run SAML, because the network that owns the site uses another identity site or has single sign-on turned off. The button led back to a login form. The settings screen and `wp pv-ms-sso status` now give the reason.
 - Refuse network and site IDs that do not exist in `wp pv-ms-sso status` and `wp pv-ms-sso rotate-key`. They used the current network or site instead, and `rotate-key` replaced its key.
 - Refuse an archived, deleted, or spam site as identity site on the settings screen. It was saved, and the main site was used without saying so.
+- Use the settings and super admins of the site's own network during a sign-in, also when another plugin switched networks with WP Multi Network and did not switch back. The other network's settings and super admins applied until then.
 
 ## [0.4.0] - 2026-12-13
 

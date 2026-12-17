@@ -13,7 +13,6 @@ use function array_map;
 use function count;
 use function esc_html;
 use function filter_var;
-use function get_current_network_id;
 use function get_network_option;
 use function has_filter;
 use function implode;
@@ -143,7 +142,7 @@ final class SamlSettings {
 	}
 
 	public static function isEnabled( ?int $networkId = null ): bool {
-		return self::forNetwork( $networkId ?? get_current_network_id() )['enabled'];
+		return self::forNetwork( $networkId ?? Settings::networkIdOfThisSite() )['enabled'];
 	}
 
 	/**
@@ -151,7 +150,7 @@ final class SamlSettings {
 	 * values (entity ID, SSO redirect URL, signing certificate).
 	 */
 	public static function isConfigured( ?int $networkId = null ): bool {
-		return self::settingsAreConfigured( self::forNetwork( $networkId ?? get_current_network_id() ) );
+		return self::settingsAreConfigured( self::forNetwork( $networkId ?? Settings::networkIdOfThisSite() ) );
 	}
 
 	/**

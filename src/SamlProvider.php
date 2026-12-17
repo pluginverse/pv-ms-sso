@@ -9,7 +9,6 @@ use function add_query_arg;
 use function array_key_exists;
 use function do_action;
 use function get_current_blog_id;
-use function get_current_network_id;
 use function get_current_user_id;
 use function get_dashboard_url;
 use function get_site_url;
@@ -66,12 +65,12 @@ final class SamlProvider {
 	public const ERROR_UNKNOWN_USER     = 'saml_unknown_user';
 
 	/**
-	 * The php-saml SP settings for the identity site of the current network.
+	 * The php-saml SP settings for the identity site of this site's network.
 	 *
 	 * @return array{strict: bool, debug: bool, sp: array{entityId: string, assertionConsumerService: array{url: string, binding: string}, NameIDFormat: string}, idp: array{entityId: string, singleSignOnService: array{url: string, binding: string}, x509cert: string}, security: array{wantMessagesSigned: bool, wantAssertionsSigned: bool, signatureAlgorithm: string}}
 	 */
 	public static function spSettingsArray(): array {
-		$idpSettings = SamlSettings::forNetwork( get_current_network_id() );
+		$idpSettings = SamlSettings::forNetwork( Settings::networkIdOfThisSite() );
 
 		return [
 			'strict' => true,
@@ -176,7 +175,7 @@ final class SamlProvider {
 	/** @param int|null $clientBlogId the originating site, when started from a client */
 	public static function start( ?int $clientBlogId, string $state ): never {
 		$started   = self::startRequest( $clientBlogId, $state );
-		$idpSsoUrl = SamlSettings::forNetwork( get_current_network_id() )['idp_sso_url'];
+		$idpSsoUrl = SamlSettings::forNetwork( Settings::networkIdOfThisSite() )['idp_sso_url'];
 
 		if ( '' !== $started['cookie_value'] ) {
 			self::setRequestCookie( $started['cookie_value'], $started['expires_at'] );
@@ -253,7 +252,7 @@ final class SamlProvider {
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_UNKNOWN_USER ) ];
 		}
 
-		$samlSettings = SamlSettings::forNetwork( get_current_network_id() );
+		$samlSettings = SamlSettings::forNetwork( Settings::networkIdOfThisSite() );
 		$userId       = UserMapping::findExistingUserIdByEmail( $emailAddress );
 		if ( 0 === $userId && $samlSettings['auto_provision'] ) {
 			$userId = UserMapping::provisionUser( $emailAddress, $attributes );
@@ -362,7 +361,7 @@ final class SamlProvider {
 	 */
 	public static function openIdentitySiteSession( int $userId ): void {
 		$limitSession = static fn ( int $seconds ): int => min( $seconds, self::MAPPED_SESSION_SECONDS );
-		$rolesMapped  = [] !== SamlSettings::forNetwork( get_current_network_id() )['role_map'];
+		$rolesMapped  = [] !== SamlSettings::forNetwork( Settings::networkIdOfThisSite() )['role_map'];
 
 		if ( $rolesMapped ) {
 			add_filter( 'auth_cookie_expiration', $limitSession, PHP_INT_MAX );

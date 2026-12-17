@@ -789,6 +789,40 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		}
 	}
 
+	/** Other code called WP Multi Network's switch_to_network() and did not switch back. */
+	public function testALeftoverNetworkSwitchDoesNotChangeASamlSignIn(): void {
+		$this->mapGroupsToRoles();
+		$ownerId        = $this->createIdentitySiteUser( 'network.owner@example.org', 'administrator' );
+		$otherOwnerId   = $this->createIdentitySiteUser( 'other.owner@example.org', 'administrator' );
+		$otherNetworkId = self::factory()->network->create( [ 'domain' => 'switched-to.test', 'path' => '/' ] );
+		update_network_option( $otherNetworkId, 'site_admins', [ get_userdata( $otherOwnerId )->user_login ] );
+		grant_super_admin( $ownerId );
+		$originalNetwork = get_network();
+
+		$this->becomeIdpSite();
+		$GLOBALS['current_site'] = get_network( $otherNetworkId );
+		try {
+			$roles = [];
+			foreach ( [ 'network.owner@example.org', 'other.owner@example.org' ] as $emailAddress ) {
+				[ $requestId, $cookieValue ] = $this->startRequestForClient();
+				$result                      = SamlProvider::processSamlResponse( $this->buildSignedResponse( $requestId, $emailAddress ), $cookieValue );
+				$roles[ $emailAddress ]      = array_values( ( new \WP_User( $result['user_id'] ) )->roles );
+			}
+		} finally {
+			$GLOBALS['current_site'] = $originalNetwork;
+			restore_current_blog();
+			revoke_super_admin( $ownerId );
+		}
+
+		self::assertSame(
+			[
+				'network.owner@example.org' => [ 'administrator' ],
+				'other.owner@example.org'   => [ 'subscriber' ],
+			],
+			$roles
+		);
+	}
+
 	public function testMappingNeverMakesASuperAdmin(): void {
 		$this->mapGroupsToRoles();
 
