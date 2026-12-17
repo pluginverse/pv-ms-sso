@@ -1,7 +1,7 @@
 ---
 title: "Plan: Create every SAML account as a Subscriber"
 description: Remove the provisioning role setting so first sign-ins never grant more than Subscriber, and read SAML attribute names regardless of case.
-status: approved
+status: done
 date: 2026-12-17
 size: bounded
 specs: ["saml-sso"]

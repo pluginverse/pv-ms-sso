@@ -535,6 +535,47 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		);
 	}
 
+	public function testAcsNamesANewAccountFromTheDisplayNameAttribute(): void {
+		// The signed response carries displayName="Provisioned User", spelled the way providers send it.
+		$this->rolesAfterSamlSignIn( 'named.person@example.org' );
+
+		$provisionedUser = get_user_by( 'email', 'named.person@example.org' );
+		self::assertNotFalse( $provisionedUser );
+		self::assertSame( 'Provisioned User', $provisionedUser->display_name );
+	}
+
+	public function testProvisioningReadsFirstAndLastNameInAnyCapitalization(): void {
+		$userId = UserMapping::provisionUser(
+			'ada.lovelace@example.org',
+			[ 'firstName' => [ 'Ada' ], 'LastName' => [ 'Lovelace' ] ]
+		);
+
+		$provisionedUser = get_userdata( $userId );
+		self::assertNotFalse( $provisionedUser );
+		self::assertSame( 'Ada', $provisionedUser->first_name );
+		self::assertSame( 'Lovelace', $provisionedUser->last_name );
+		self::assertSame( 'Ada Lovelace', $provisionedUser->display_name );
+	}
+
+	public function testEmailMappingReadsAttributeNamesInAnyCapitalization(): void {
+		self::assertSame(
+			'attribute@example.org',
+			UserMapping::emailAddressFromAssertion( 'opaque-name-id-value', [ 'Email' => [ 'attribute@example.org' ] ] )
+		);
+	}
+
+	public function testEmailMappingPrefersTheLowercaseNameWhenBothArePresent(): void {
+		foreach ( [
+			[ 'email' => [ 'lowercase@example.org' ], 'Email' => [ 'capitalized@example.org' ] ],
+			[ 'Email' => [ 'capitalized@example.org' ], 'email' => [ 'lowercase@example.org' ] ],
+		] as $attributes ) {
+			self::assertSame(
+				'lowercase@example.org',
+				UserMapping::emailAddressFromAssertion( 'opaque-name-id-value', $attributes )
+			);
+		}
+	}
+
 	/**
 	 * Sign in through a signed response and return the account's roles on the identity site.
 	 *

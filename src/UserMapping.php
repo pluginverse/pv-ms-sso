@@ -4,12 +4,14 @@ declare( strict_types=1 );
 
 namespace PV\MsSso;
 
+use function array_change_key_case;
 use function get_user_by;
 use function sanitize_user;
 use function str_contains;
 use function username_exists;
 use function wp_generate_password;
 use function wp_insert_user;
+use const CASE_LOWER;
 
 /**
  * Maps a validated SAML assertion to a WordPress user (decision 0007):
@@ -115,10 +117,18 @@ final class UserMapping {
 		return $fallback;
 	}
 
-	/** @param array<string, array<int, string>> $attributes */
+	/**
+	 * Identity providers send names such as "displayName" or "Email", so names
+	 * match in any capitalization. The union keeps an exact match first.
+	 *
+	 * @param array<string, array<int, string>> $attributes
+	 * @param string ...$attributeNames lowercase names, in order of preference
+	 */
 	private static function firstAttributeValue( array $attributes, string ...$attributeNames ): string {
+		$valuesByName = $attributes + array_change_key_case( $attributes, CASE_LOWER );
+
 		foreach ( $attributeNames as $attributeName ) {
-			$values = $attributes[ strtolower( $attributeName ) ] ?? $attributes[ $attributeName ] ?? null;
+			$values = $valuesByName[ $attributeName ] ?? null;
 			$value  = is_array( $values ) ? reset( $values ) : null;
 
 			if ( is_string( $value ) && '' !== trim( $value ) ) {

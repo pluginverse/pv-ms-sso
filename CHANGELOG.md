@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Create every account from a first SAML sign-in as a Subscriber. The role choice under **Network Admin → Settings → SSO** and the `default_role` key of `pv_ms_sso/saml_settings` are gone, and a previously saved role is ignored. Existing accounts keep their roles. Grant higher roles in wp-admin, or from code on `pv_ms_sso/saml_login`.
 
+### Fixed
+
+- Read SAML attribute names in any capitalization. `displayName`, `firstName`, and `lastName` were ignored, so new accounts were named after the email address, and a person identified only by an `Email` attribute was refused as unknown.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added
