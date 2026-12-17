@@ -27,12 +27,14 @@ final class SignedSamlResponse {
 		return [ $privateKeyPem, $certificatePem, $certificateBody ];
 	}
 
+	/** @param array<int, array{string, array<int, string>}> $extraAttributes name and values, in order; a name may repeat */
 	public static function build(
 		string $requestId,
 		string $emailAddress,
 		string $signingKeyPem,
 		string $signingCertificatePem,
-		?string $audienceOverride = null
+		?string $audienceOverride = null,
+		array $extraAttributes = []
 	): string {
 		$spSettings      = SamlProvider::spSettingsArray();
 		$acsUrl          = $spSettings['sp']['assertionConsumerService']['url'];
@@ -40,6 +42,15 @@ final class SignedSamlResponse {
 		$now             = time();
 		$notBefore       = gmdate( 'Y-m-d\TH:i:s\Z', $now - 60 );
 		$notOnOrAfter    = gmdate( 'Y-m-d\TH:i:s\Z', $now + 300 );
+
+		$extraAttributeXml = '';
+		foreach ( $extraAttributes as [ $attributeName, $attributeValues ] ) {
+			$extraAttributeXml .= '<saml:Attribute Name="' . htmlspecialchars( $attributeName, ENT_XML1 | ENT_QUOTES ) . '">';
+			foreach ( $attributeValues as $attributeValue ) {
+				$extraAttributeXml .= '<saml:AttributeValue xsi:type="xs:string">' . htmlspecialchars( $attributeValue, ENT_XML1 ) . '</saml:AttributeValue>';
+			}
+			$extraAttributeXml .= '</saml:Attribute>';
+		}
 
 		$responseXml = <<<XML
 <samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"
@@ -63,6 +74,7 @@ final class SignedSamlResponse {
     <saml:AttributeStatement xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
       <saml:Attribute Name="mail"><saml:AttributeValue xsi:type="xs:string">{$emailAddress}</saml:AttributeValue></saml:Attribute>
       <saml:Attribute Name="displayName"><saml:AttributeValue xsi:type="xs:string">Provisioned User</saml:AttributeValue></saml:Attribute>
+      {$extraAttributeXml}
     </saml:AttributeStatement>
   </saml:Assertion>
 </samlp:Response>

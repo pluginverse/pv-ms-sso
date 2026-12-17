@@ -72,6 +72,25 @@ final class CommandsTest extends WP_UnitTestCase {
 		self::assertSame( [], WP_CLI::$warnings );
 	}
 
+	public function testStatusReportsMappedGroupsAndWarnsAboutUnregisteredRoles(): void {
+		$commands = new Commands();
+		$commands->status( [], [] );
+		self::assertStringContainsString( 'roles from groups: off', implode( "\n", WP_CLI::$logs ) );
+		self::assertSame( [], WP_CLI::$warnings );
+
+		WP_CLI::reset();
+		SamlSettings::save(
+			get_current_network_id(),
+			[ 'role_attribute' => 'memberOf', 'role_map' => [ 'SEO' => [ 'editor' ], 'Support' => [ 'editor', 'retired_role' ] ] ]
+		);
+		$commands->status( [], [] );
+		SamlSettings::save( get_current_network_id(), [ 'role_attribute' => '', 'role_map' => [] ] );
+
+		self::assertStringContainsString( 'roles from groups: 2 mapped, read from attribute "memberOf"', implode( "\n", WP_CLI::$logs ) );
+		self::assertCount( 1, WP_CLI::$warnings );
+		self::assertStringContainsString( 'nobody gets them: retired_role', WP_CLI::$warnings[0] );
+	}
+
 	public function testStatusDoesNotDowngradeHttpsLoginUrlWhenSiteurlIsHttp(): void {
 		update_blog_option( $this->identityBlogId, 'siteurl', 'http://identity.example.test/cli-identity' );
 		update_blog_option( $this->identityBlogId, 'home', 'http://identity.example.test/cli-identity' );

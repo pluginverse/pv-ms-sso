@@ -13,6 +13,7 @@ use PV\MsSso\SamlSettings;
 use PV\MsSso\SessionCheck;
 use PV\MsSso\Settings;
 use PV\MsSso\TicketSigner;
+use PV\MsSso\Tests\Support\SignedSamlResponse;
 use PV\MsSso\UserMapping;
 use OneLogin\Saml2\Utils as SamlUtils;
 use WP_REST_Response;
@@ -535,6 +536,221 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		);
 	}
 
+	private function mapGroupsToRoles(): void {
+		SamlSettings::save(
+			get_current_network_id(),
+			[
+				'role_attribute' => 'groups',
+				'role_map'       => [
+					'Technical Support' => [ 'editor', 'author' ],
+					'SEO'               => [ 'editor', 'contributor' ],
+					'Network Admins'    => [ 'administrator' ],
+					'Retired Team'      => [ 'retired_role' ],
+				],
+			]
+		);
+	}
+
+	private function createIdentitySiteUser( string $emailAddress, string $role ): int {
+		$this->becomeIdpSite();
+		$userId = self::factory()->user->create( [ 'user_email' => $emailAddress, 'role' => $role ] );
+		restore_current_blog();
+
+		return $userId;
+	}
+
+	public function testMappedGroupsGiveANewAccountAllOfTheirRoles(): void {
+		$this->mapGroupsToRoles();
+
+		self::assertSame(
+			[ 'editor', 'author', 'contributor' ],
+			$this->rolesAfterSamlSignIn( 'new.person@example.org', [ [ 'groups', [ 'All Staff', 'SEO', 'Technical Support' ] ] ] )
+		);
+	}
+
+	/** @group SAML-004 */
+	public function testEverySignInReplacesTheRolesOfAnExistingAccount(): void {
+		$this->mapGroupsToRoles();
+		$this->createIdentitySiteUser( 'moving.person@example.org', 'administrator' );
+
+		self::assertSame( [ 'editor', 'contributor' ], $this->rolesAfterSamlSignIn( 'moving.person@example.org', [ [ 'groups', [ 'SEO' ] ] ] ) );
+		self::assertSame( [ 'administrator' ], $this->rolesAfterSamlSignIn( 'moving.person@example.org', [ [ 'groups', [ 'Network Admins' ] ] ] ) );
+		self::assertSame( [ 'editor', 'author' ], $this->rolesAfterSamlSignIn( 'moving.person@example.org', [ [ 'groups', [ 'Technical Support' ] ] ] ) );
+	}
+
+	/**
+	 * @dataProvider unmappedGroupProvider
+	 * @param array<int, array{string, array<int, string>}> $extraAttributes
+	 */
+	public function testAPersonWithoutAMappedGroupBecomesASubscriber( array $extraAttributes ): void {
+		$this->mapGroupsToRoles();
+		$this->createIdentitySiteUser( 'former.admin@example.org', 'administrator' );
+
+		self::assertSame( [ 'subscriber' ], $this->rolesAfterSamlSignIn( 'former.admin@example.org', $extraAttributes ) );
+	}
+
+	/** @return array<string, array{array<int, array{string, array<int, string>}>}> */
+	public static function unmappedGroupProvider(): array {
+		return [
+			'no group attribute'             => [ [] ],
+			'empty group attribute'          => [ [ [ 'groups', [] ] ] ],
+			'only unmapped groups'           => [ [ [ 'groups', [ 'All Staff' ] ] ] ],
+			'mapped group in other capitals' => [ [ [ 'groups', [ 'network admins' ] ] ] ],
+			'mapped group in another attribute' => [ [ [ 'department', [ 'Network Admins' ] ] ] ],
+			'mapped role is not registered'  => [ [ [ 'groups', [ 'Retired Team' ] ] ] ],
+		];
+	}
+
+	public function testGroupsMatchWhenTheProviderRepeatsTheAttribute(): void {
+		$this->mapGroupsToRoles();
+
+		self::assertSame(
+			[ 'editor', 'author', 'contributor' ],
+			$this->rolesAfterSamlSignIn( 'repeated@example.org', [ [ 'Groups', [ 'SEO' ] ], [ 'Groups', [ 'Technical Support' ] ] ] )
+		);
+	}
+
+	public function testAnEmptyMapLeavesExistingRolesAlone(): void {
+		$this->createIdentitySiteUser( 'hand.managed@example.org', 'administrator' );
+
+		self::assertSame( [ 'administrator' ], $this->rolesAfterSamlSignIn( 'hand.managed@example.org', [ [ 'groups', [ 'SEO' ] ] ] ) );
+	}
+
+	public function testASuperAdminKeepsTheirRoles(): void {
+		$this->mapGroupsToRoles();
+		$userId = $this->createIdentitySiteUser( 'network.owner@example.org', 'administrator' );
+		grant_super_admin( $userId );
+		try {
+			self::assertSame( [ 'administrator' ], $this->rolesAfterSamlSignIn( 'network.owner@example.org', [ [ 'groups', [ 'SEO' ] ] ] ) );
+		} finally {
+			revoke_super_admin( $userId );
+		}
+	}
+
+	public function testMappingNeverMakesASuperAdmin(): void {
+		$this->mapGroupsToRoles();
+
+		$this->rolesAfterSamlSignIn( 'mapped.admin@example.org', [ [ 'groups', [ 'Network Admins' ] ] ] );
+
+		$mappedAdmin = get_user_by( 'email', 'mapped.admin@example.org' );
+		self::assertNotFalse( $mappedAdmin );
+		self::assertFalse( is_super_admin( $mappedAdmin->ID ) );
+	}
+
+	public function testMappingOnlyChangesRolesOnTheIdentitySite(): void {
+		$this->mapGroupsToRoles();
+		$userId = $this->createIdentitySiteUser( 'client.author@example.org', 'author' );
+		add_user_to_blog( $this->clientBlogId, $userId, 'author' );
+
+		self::assertSame( [ 'administrator' ], $this->rolesAfterSamlSignIn( 'client.author@example.org', [ [ 'groups', [ 'Network Admins' ] ] ] ) );
+
+		switch_to_blog( $this->clientBlogId );
+		$clientRoles = array_values( ( new \WP_User( $userId ) )->roles );
+		restore_current_blog();
+		self::assertSame( [ 'author' ], $clientRoles );
+	}
+
+	public function testAnUnchangedAccountIsNotWrittenAgain(): void {
+		$this->mapGroupsToRoles();
+		$groups = [ [ 'groups', [ 'SEO' ] ] ];
+		$this->rolesAfterSamlSignIn( 'steady.person@example.org', $groups );
+
+		$roleChanges = 0;
+		$listener    = static function () use ( &$roleChanges ): void {
+			$roleChanges++;
+		};
+		add_action( 'set_user_role', $listener );
+		add_action( 'add_user_role', $listener );
+		add_action( 'remove_user_role', $listener );
+		try {
+			self::assertSame( [ 'editor', 'contributor' ], $this->rolesAfterSamlSignIn( 'steady.person@example.org', $groups ) );
+		} finally {
+			remove_action( 'set_user_role', $listener );
+			remove_action( 'add_user_role', $listener );
+			remove_action( 'remove_user_role', $listener );
+		}
+
+		self::assertSame( 0, $roleChanges );
+	}
+
+	public function testLoginActionRunsAfterTheMapAndReceivesTheAttributes(): void {
+		$this->mapGroupsToRoles();
+		$received = [];
+		$listener = static function ( int $userId, int $blogId, array $attributes ) use ( &$received ): void {
+			$user     = get_userdata( $userId );
+			$received = [ false === $user ? [] : array_values( $user->roles ), $attributes['groups'] ?? null ];
+		};
+
+		add_action( 'pv_ms_sso/saml_login', $listener, 10, 3 );
+		try {
+			$this->rolesAfterSamlSignIn( 'listened@example.org', [ [ 'groups', [ 'SEO', 'All Staff' ] ] ] );
+		} finally {
+			remove_action( 'pv_ms_sso/saml_login', $listener, 10 );
+		}
+
+		self::assertSame( [ [ 'editor', 'contributor' ], [ 'SEO', 'All Staff' ] ], $received );
+	}
+
+	public function testAnInvalidMapFromCodeIsReportedAndGrantsNothing(): void {
+		$samlFilter = static fn (): array => [
+			'enabled'        => true,
+			'idp_entity_id'  => self::IDP_ENTITY_ID,
+			'idp_sso_url'    => self::IDP_SSO_URL,
+			'idp_x509cert'   => self::$trustedCertificateBody,
+			'auto_provision' => true,
+			'role_map'       => [ 'SEO' => [ 'editor' ], 'Network Admins' => 'administrator' ],
+		];
+
+		$this->setExpectedIncorrectUsage( SamlSettings::SETTINGS_FILTER );
+		add_filter( SamlSettings::SETTINGS_FILTER, $samlFilter );
+		try {
+			self::assertSame( [ 'subscriber' ], $this->rolesAfterSamlSignIn( 'coded.admin@example.org', [ [ 'groups', [ 'Network Admins' ] ] ] ) );
+			self::assertSame( [ 'editor' ], $this->rolesAfterSamlSignIn( 'coded.seo@example.org', [ [ 'groups', [ 'SEO' ] ] ] ) );
+		} finally {
+			remove_filter( SamlSettings::SETTINGS_FILTER, $samlFilter );
+		}
+	}
+
+	/**
+	 * @dataProvider sessionLengthProvider
+	 */
+	public function testAMapLimitsTheIdentitySiteSession( bool $mapped, ?int $siteLimit, int $expectedSeconds ): void {
+		if ( $mapped ) {
+			$this->mapGroupsToRoles();
+		}
+		$userId         = $this->createIdentitySiteUser( 'session.person@example.org', 'editor' );
+		$siteFilter     = static fn ( int $seconds ): int => $siteLimit ?? $seconds;
+		$sessionSeconds = 0;
+		$listener       = static function ( string $cookie, int $expire, int $expiration ) use ( &$sessionSeconds ): void {
+			$sessionSeconds = $expiration - time();
+		};
+
+		add_filter( 'send_auth_cookies', '__return_false' );
+		add_filter( 'auth_cookie_expiration', $siteFilter );
+		add_action( 'set_logged_in_cookie', $listener, 10, 3 );
+		$this->becomeIdpSite();
+		try {
+			SamlProvider::openIdentitySiteSession( $userId );
+		} finally {
+			restore_current_blog();
+			remove_filter( 'send_auth_cookies', '__return_false' );
+			remove_filter( 'auth_cookie_expiration', $siteFilter );
+			remove_action( 'set_logged_in_cookie', $listener );
+		}
+
+		self::assertEqualsWithDelta( $expectedSeconds, $sessionSeconds, 5 );
+		self::assertSame( 14 * DAY_IN_SECONDS, apply_filters( 'auth_cookie_expiration', 14 * DAY_IN_SECONDS, $userId, true ) );
+	}
+
+	/** @return array<string, array{bool, int|null, int}> */
+	public static function sessionLengthProvider(): array {
+		return [
+			'no map keeps the WordPress default' => [ false, null, 14 * 86400 ],
+			'map limits it to 12 hours'          => [ true, null, 12 * 3600 ],
+			'map keeps a shorter site limit'     => [ true, 3600, 3600 ],
+		];
+	}
+
 	public function testAcsNamesANewAccountFromTheDisplayNameAttribute(): void {
 		// The signed response carries displayName="Provisioned User", spelled the way providers send it.
 		$this->rolesAfterSamlSignIn( 'named.person@example.org' );
@@ -579,13 +795,14 @@ final class SamlFlowTest extends WP_UnitTestCase {
 	/**
 	 * Sign in through a signed response and return the account's roles on the identity site.
 	 *
+	 * @param array<int, array{string, array<int, string>}> $extraAttributes
 	 * @return array<int, string>
 	 */
-	private function rolesAfterSamlSignIn( string $emailAddress ): array {
+	private function rolesAfterSamlSignIn( string $emailAddress, array $extraAttributes = [] ): array {
 		$this->becomeIdpSite();
 		try {
 			[ $requestId, $cookieValue ] = $this->startRequestForClient();
-			$samlResponse                = $this->buildSignedResponse( $requestId, $emailAddress );
+			$samlResponse                = SignedSamlResponse::build( $requestId, $emailAddress, self::$trustedPrivateKeyPem, self::$trustedCertificatePem, null, $extraAttributes );
 			$result                      = SamlProvider::processSamlResponse( $samlResponse, $cookieValue );
 
 			self::assertGreaterThan( 0, $result['user_id'] );

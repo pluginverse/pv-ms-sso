@@ -7,7 +7,10 @@ namespace PV\MsSso;
 use function absint;
 use function add_action;
 use function add_query_arg;
+use function array_filter;
 use function array_key_exists;
+use function array_unique;
+use function array_values;
 use function check_admin_referer;
 use function current_user_can;
 use function esc_attr;
@@ -21,10 +24,12 @@ use function get_blog_details;
 use function get_current_network_id;
 use function get_network_option;
 use function get_site_url;
+use function implode;
 use function in_array;
 use function is_array;
 use function is_string;
 use function is_super_admin;
+use function map_deep;
 use function network_admin_url;
 use function plugins_url;
 use function printf;
@@ -33,6 +38,7 @@ use function restore_current_blog;
 use function sanitize_key;
 use function sanitize_text_field;
 use function sanitize_textarea_field;
+use function sprintf;
 use function switch_to_blog;
 use function wp_enqueue_script;
 use function wp_get_current_user;
@@ -42,7 +48,11 @@ use WP_Site;
 /**
  * Network admin settings screen: Settings → SSO (settings.php submenu).
  * Server-rendered form: enable/disable, IdP site (root or designated),
- * scope, button label, and key rotation.
+ * scope, button label, key rotation, and the SAML application with its
+ * group-to-role map.
+ *
+ * @phpstan-import-type SamlSettingsShape from SamlSettings
+ * @phpstan-type Notice array{type: string, message: string, unsaved_saml_settings?: SamlSettingsShape}
  */
 final class SettingsPage {
 
@@ -50,7 +60,7 @@ final class SettingsPage {
 	public const CAPABILITY     = 'manage_network_options';
 	public const SCRIPT_HANDLE  = 'pv-ms-sso-settings';
 	private const NONCE_ACTION  = 'pv_wpms_sso_settings';
-	private const ASSET_VERSION = '1';
+	private const ASSET_VERSION = '2';
 
 	public static function register(): void {
 		if ( Settings::SOURCE_FILTER === Settings::filterSourceForNetwork( get_current_network_id() ) ) {
@@ -121,7 +131,7 @@ final class SettingsPage {
 
 	/**
 	 * @param 'filter'|'invalid_filter'|'database' $settingsSource
-	 * @param array{type: string, message: string}|null $notice
+	 * @param Notice|null $notice
 	 */
 	private static function renderCodeManagedHtml( string $settingsSource, ?array $notice ): void {
 		?>
@@ -144,7 +154,7 @@ final class SettingsPage {
 	/**
 	 * @param array{enabled: bool, idp_blog_id: int, scope: string, button_label: string, auto_sign_in: bool} $settings
 	 * @param 'filter'|'invalid_filter'|'constant'|'database' $keySource
-	 * @param array{type: string, message: string}|null $notice
+	 * @param Notice|null $notice
 	 */
 	private static function renderHtml(
 		int $networkId,
@@ -275,7 +285,7 @@ final class SettingsPage {
 		<?php
 	}
 
-	/** @return array{type: string, message: string} */
+	/** @return Notice */
 	private static function handlePost( int $networkId ): array {
 		check_admin_referer( self::NONCE_ACTION );
 
@@ -312,6 +322,12 @@ final class SettingsPage {
 						? sanitize_text_field( wp_unslash( $_POST['saml_button_label'] ) )
 						: '',
 					'auto_provision' => isset( $_POST['saml_auto_provision'] ),
+					'role_attribute' => isset( $_POST['saml_role_attribute'] ) && is_string( $_POST['saml_role_attribute'] )
+						? sanitize_text_field( wp_unslash( $_POST['saml_role_attribute'] ) )
+						: '',
+					'role_map'       => isset( $_POST['saml_role_map'] ) && is_array( $_POST['saml_role_map'] )
+						? self::postedRoleMap( map_deep( wp_unslash( $_POST['saml_role_map'] ), 'sanitize_text_field' ) )
+						: [],
 				]
 			);
 		}
@@ -409,7 +425,7 @@ final class SettingsPage {
 	 * cross-network setups this page edits that network's SAML settings,
 	 * and saving requires super-admin membership on that target network.
 	 *
-	 * @param array{type: string, message: string}|null $notice
+	 * @param Notice|null $notice
 	 */
 	private static function renderSamlSection( int $idpBlogId, bool $canManageIdpNetwork, ?array $notice ): void {
 		$currentNetworkId = get_current_network_id();
@@ -417,7 +433,7 @@ final class SettingsPage {
 		$crossNetwork     = $idpNetworkId !== $currentNetworkId;
 
 		$resolvedSaml = SamlSettings::resolveForNetwork( $idpNetworkId );
-		$samlSettings = $resolvedSaml['settings'];
+		$samlSettings = $notice['unsaved_saml_settings'] ?? $resolvedSaml['settings'];
 		$samlFiltered = $resolvedSaml['filtered'];
 		$samlInvalid  = SamlSettings::SOURCE_INVALID_FILTER === $resolvedSaml['source'];
 		$samlRunnable = \PV\MsSso\saml_library_available();
@@ -425,7 +441,10 @@ final class SettingsPage {
 		switch_to_blog( $idpBlogId );
 		$metadataUrl = rest_url( AuthorizeEndpoint::REST_NAMESPACE . SamlMetadata::ROUTE );
 		$acsUrl      = SamlProvider::acsUrl();
+		$siteRoles   = RoleMapping::registeredRoles();
 		restore_current_blog();
+
+		$unregisteredRoles = RoleMapping::unregisteredRoles( $resolvedSaml['settings']['role_map'], $siteRoles );
 
 		$formUrl = add_query_arg( 'page', self::MENU_SLUG, network_admin_url( 'settings.php' ) );
 		?>
@@ -441,6 +460,17 @@ final class SettingsPage {
 		<?php endif; ?>
 		<?php if ( $samlInvalid ) : ?>
 			<div class="notice notice-error inline"><p><?php esc_html_e( 'External single sign-on (SAML) is disabled because the pv_ms_sso/saml_settings filter returned an invalid value.', 'pv-ms-sso' ); ?></p></div>
+		<?php endif; ?>
+		<?php if ( [] !== $unregisteredRoles ) : ?>
+			<div class="notice notice-warning inline"><p>
+				<?php
+				printf(
+					/* translators: %s: comma-separated list of role names. */
+					esc_html__( 'Groups are mapped to roles the identity site does not register, so nobody gets them: %s', 'pv-ms-sso' ),
+					'<code>' . esc_html( implode( ', ', $unregisteredRoles ) ) . '</code>'
+				);
+				?>
+			</p></div>
 		<?php endif; ?>
 
 		<p><?php esc_html_e( 'Add a "Sign in with OneLogin" button to every login screen: users authenticate at your SAML identity provider (OneLogin, Okta, ...) on the identity site, then continue into any site of the network. Copy these two URLs into the provider\'s application:', 'pv-ms-sso' ); ?></p>
@@ -502,10 +532,12 @@ final class SettingsPage {
 								<input type="checkbox" name="saml_auto_provision" value="1" <?php checked( $samlSettings['auto_provision'] ); ?> />
 								<?php esc_html_e( 'Create a network user on first sign-in when the email does not match an existing account', 'pv-ms-sso' ); ?>
 							</label><br />
-							<span class="description"><?php esc_html_e( 'New accounts are Subscribers on the identity site. Give a person a higher role afterwards if they need one. Destination sites still apply the network SSO scope above.', 'pv-ms-sso' ); ?></span>
+							<span class="description"><?php esc_html_e( 'New accounts are Subscribers on the identity site, unless their groups give them other roles below. Destination sites still apply the network SSO scope above.', 'pv-ms-sso' ); ?></span>
 						</td>
 					</tr>
 				</table>
+
+				<?php self::renderRoleMapFields( $samlSettings, $siteRoles ); ?>
 
 				<?php submit_button( __( 'Save SAML settings', 'pv-ms-sso' ) ); ?>
 			</form>
@@ -514,8 +546,8 @@ final class SettingsPage {
 	}
 
 	/**
-	 * @param array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool} $postedSettings
-	 * @return array{type: string, message: string}
+	 * @param SamlSettingsShape $postedSettings
+	 * @return Notice
 	 */
 	private static function handleSamlPost( int $currentNetworkId, array $postedSettings ): array {
 		$idpBlogId    = Settings::resolveIdpBlogId( $currentNetworkId );
@@ -535,12 +567,153 @@ final class SettingsPage {
 			];
 		}
 
+		$roleMapError = self::roleMapError( $postedSettings['role_map'], $idpBlogId );
+		if ( '' !== $roleMapError ) {
+			return [
+				'type'                  => 'error',
+				'message'               => $roleMapError . ' ' . __( 'SAML settings were not saved.', 'pv-ms-sso' ),
+				'unsaved_saml_settings' => $postedSettings,
+			];
+		}
+
 		SamlSettings::save( $idpNetworkId, $postedSettings );
 
 		return [
 			'type'    => 'success',
 			'message' => __( 'SAML settings saved.', 'pv-ms-sso' ),
 		];
+	}
+
+	/**
+	 * Rows of the group table as group name => role names. Rows left empty are
+	 * gone; incomplete ones stay, so roleMapError() can refuse them instead of
+	 * quietly turning their group into Subscribers.
+	 *
+	 * @param mixed $postedRows sanitized rows, each with "group" and "roles"
+	 * @return array<array-key, list<string>>
+	 */
+	private static function postedRoleMap( mixed $postedRows ): array {
+		$roleMap = [];
+		foreach ( is_array( $postedRows ) ? $postedRows : [] as $postedRow ) {
+			if ( ! is_array( $postedRow ) ) {
+				continue;
+			}
+
+			$groupName = isset( $postedRow['group'] ) && is_string( $postedRow['group'] ) ? $postedRow['group'] : '';
+			$roleNames = isset( $postedRow['roles'] ) && is_array( $postedRow['roles'] )
+				? array_values( array_filter( $postedRow['roles'], 'is_string' ) )
+				: [];
+
+			if ( '' !== $groupName || [] !== $roleNames ) {
+				$roleMap[ $groupName ] = array_values( array_unique( [ ...( $roleMap[ $groupName ] ?? [] ), ...$roleNames ] ) );
+			}
+		}
+
+		return $roleMap;
+	}
+
+	/**
+	 * @param array<array-key, list<string>> $roleMap
+	 * @return string why the map cannot be saved, '' when it can
+	 */
+	private static function roleMapError( array $roleMap, int $idpBlogId ): string {
+		if ( isset( $roleMap[''] ) ) {
+			return __( 'Enter the group name for every row that has a role, or clear the row to remove it.', 'pv-ms-sso' );
+		}
+
+		foreach ( $roleMap as $groupName => $roleNames ) {
+			if ( [] === $roleNames ) {
+				return sprintf(
+					/* translators: %s: group name. */
+					__( 'Choose at least one role for the group "%s", or clear its name to remove it.', 'pv-ms-sso' ),
+					$groupName
+				);
+			}
+		}
+
+		switch_to_blog( $idpBlogId );
+		$unregisteredRoles = RoleMapping::unregisteredRoles( $roleMap, RoleMapping::registeredRoles() );
+		restore_current_blog();
+
+		return [] === $unregisteredRoles
+			? ''
+			: sprintf(
+				/* translators: %s: comma-separated list of role names. */
+				__( 'These roles are not registered on the identity site: %s.', 'pv-ms-sso' ),
+				implode( ', ', $unregisteredRoles )
+			);
+	}
+
+	/**
+	 * @param SamlSettingsShape $samlSettings
+	 * @param array<string, string> $siteRoles role name => translated label
+	 */
+	private static function renderRoleMapFields( array $samlSettings, array $siteRoles ): void {
+		$rowNumber = 0;
+		?>
+		<h3><?php esc_html_e( 'Roles from groups', 'pv-ms-sso' ); ?></h3>
+		<p><?php esc_html_e( 'Give people WordPress roles on the identity site based on their groups at your provider. Someone in several of these groups gets all of their roles. Leave the list empty to manage roles in WordPress.', 'pv-ms-sso' ); ?></p>
+		<p><strong><?php esc_html_e( 'Once a group is listed, every sign-in through your provider replaces the person\'s roles, including roles given by hand. Anyone without a listed group becomes a Subscriber. Super admins are never changed.', 'pv-ms-sso' ); ?></strong></p>
+
+		<table class="form-table" role="presentation">
+			<tr>
+				<th scope="row"><label for="pv-ms-sso-saml-role-attribute"><?php esc_html_e( 'Group attribute', 'pv-ms-sso' ); ?></label></th>
+				<td>
+					<input type="text" class="regular-text" name="saml_role_attribute" id="pv-ms-sso-saml-role-attribute" value="<?php echo esc_attr( $samlSettings['role_attribute'] ); ?>" placeholder="<?php echo esc_attr( SamlSettings::DEFAULT_ROLE_ATTRIBUTE ); ?>" />
+					<p class="description"><?php esc_html_e( 'The name of the SAML attribute in which your provider sends a person\'s groups, for example groups or memberOf.', 'pv-ms-sso' ); ?></p>
+				</td>
+			</tr>
+		</table>
+
+		<table class="widefat striped" id="pv-ms-sso-role-map">
+			<thead>
+				<tr>
+					<th scope="col"><?php esc_html_e( 'Group at your provider', 'pv-ms-sso' ); ?></th>
+					<th scope="col"><?php esc_html_e( 'Roles on the identity site', 'pv-ms-sso' ); ?></th>
+					<td></td>
+				</tr>
+			</thead>
+			<tbody>
+				<?php
+				foreach ( $samlSettings['role_map'] as $groupName => $roleNames ) {
+					self::renderRoleMapRow( (string) $rowNumber, (string) $groupName, $roleNames, $siteRoles );
+					$rowNumber++;
+				}
+				self::renderRoleMapRow( (string) $rowNumber, '', [], $siteRoles );
+				?>
+			</tbody>
+		</table>
+		<template id="pv-ms-sso-role-map-row"><?php self::renderRoleMapRow( '__ROW__', '', [], $siteRoles ); ?></template>
+		<p>
+			<button type="button" class="button" id="pv-ms-sso-role-map-add" hidden><?php esc_html_e( 'Add group', 'pv-ms-sso' ); ?></button>
+			<span class="description"><?php esc_html_e( 'Enter each group exactly as your provider sends it, including capitals. To remove a group, clear its name and roles.', 'pv-ms-sso' ); ?></span>
+		</p>
+		<?php
+	}
+
+	/**
+	 * @param list<string> $roleNames
+	 * @param array<string, string> $siteRoles role name => translated label
+	 */
+	private static function renderRoleMapRow( string $rowKey, string $groupName, array $roleNames, array $siteRoles ): void {
+		$fieldName = 'saml_role_map[' . $rowKey . ']';
+		?>
+		<tr>
+			<td><input type="text" class="regular-text" name="<?php echo esc_attr( $fieldName . '[group]' ); ?>" value="<?php echo esc_attr( $groupName ); ?>" aria-label="<?php esc_attr_e( 'Group at your provider', 'pv-ms-sso' ); ?>" /></td>
+			<td>
+				<fieldset>
+					<legend class="screen-reader-text"><?php esc_html_e( 'Roles on the identity site', 'pv-ms-sso' ); ?></legend>
+					<?php foreach ( $siteRoles as $roleName => $roleLabel ) : ?>
+						<label style="display: inline-block; margin-right: 1em;">
+							<input type="checkbox" name="<?php echo esc_attr( $fieldName . '[roles][]' ); ?>" value="<?php echo esc_attr( (string) $roleName ); ?>" <?php checked( in_array( (string) $roleName, $roleNames, true ) ); ?> />
+							<?php echo esc_html( $roleLabel ); ?>
+						</label>
+					<?php endforeach; ?>
+				</fieldset>
+			</td>
+			<td><button type="button" class="button-link button-link-delete" data-pv-ms-sso-remove-row hidden><?php esc_html_e( 'Remove', 'pv-ms-sso' ); ?></button></td>
+		</tr>
+		<?php
 	}
 
 	private static function networkIdForBlog( int $blogId, int $fallbackNetworkId ): int {

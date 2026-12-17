@@ -1,7 +1,7 @@
 ---
 title: "Plan: Map identity-provider groups to roles"
 description: Let a super admin map SAML group values to WordPress roles, and make identity-site roles match the map at every SAML sign-in.
-status: approved
+status: done
 date: 2026-12-17
 size: architectural
 specs: ["saml-sso"]
@@ -64,7 +64,7 @@ Tests: `tests/Unit/RoleMappingTest.php` and `tests/Unit/SamlSettingsTest.php` fo
 - `docs/guides/security.md`: a row for role assignment.
 - `docs/guides/customizing.md`: map in code, provider notes, roles on other sites.
 - `docs/guides/wordpress-org-review.md`: how higher roles are assigned.
-- `.wordpress-org/screenshot-3.png`: recapture.
+- `docs/guides/listing.md`, `.wordpress-org/`: recapture screenshot 3, add screenshot 4 for the group table.
 
 ## Decisions
 

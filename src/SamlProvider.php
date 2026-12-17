@@ -4,6 +4,7 @@ declare( strict_types=1 );
 
 namespace PV\MsSso;
 
+use function add_filter;
 use function add_query_arg;
 use function array_key_exists;
 use function do_action;
@@ -18,7 +19,9 @@ use function http_build_query;
 use function is_int;
 use function is_ssl;
 use function is_string;
+use function min;
 use function nocache_headers;
+use function remove_filter;
 use function sanitize_text_field;
 use function setcookie;
 use function time;
@@ -54,6 +57,9 @@ final class SamlProvider {
 	public const REQUEST_COOKIE_NAME = 'pv_wpms_sso_saml_req';
 
 	private const REQUEST_TTL_SECONDS = 600;
+
+	/** Longest identity-site session from a SAML sign-in while groups are mapped to roles: 12 hours. */
+	private const MAPPED_SESSION_SECONDS = 43200;
 	private const CLOCK_SKEW_SECONDS  = 90;
 
 	public const ERROR_INVALID_RESPONSE = 'saml_invalid_response';
@@ -90,6 +96,8 @@ final class SamlProvider {
 				'wantMessagesSigned'   => true,
 				'wantAssertionsSigned' => false,
 				'signatureAlgorithm'   => 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
+				// Some providers repeat the group attribute once per group; php-saml throws otherwise.
+				'allowRepeatAttributeName' => true,
 			],
 		];
 	}
@@ -229,28 +237,35 @@ final class SamlProvider {
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_INVALID_RESPONSE ) ];
 		}
 
-		$emailAddress = UserMapping::emailAddressFromAssertion(
-			$response->getNameId(),
-			$response->getAttributes()
-		);
+		/** @var array<string, array<int, string>> $attributes */
+		$attributes   = $response->getAttributes();
+		$emailAddress = UserMapping::emailAddressFromAssertion( $response->getNameId(), $attributes );
 		if ( '' === $emailAddress ) {
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_UNKNOWN_USER ) ];
 		}
 
-		$userId = UserMapping::findExistingUserIdByEmail( $emailAddress );
-		if ( 0 === $userId ) {
-			$samlSettings = SamlSettings::forNetwork( get_current_network_id() );
-			$userId       = $samlSettings['auto_provision']
-				? UserMapping::provisionUser( $emailAddress, $response->getAttributes() )
-				: 0;
+		$samlSettings = SamlSettings::forNetwork( get_current_network_id() );
+		$userId       = UserMapping::findExistingUserIdByEmail( $emailAddress );
+		if ( 0 === $userId && $samlSettings['auto_provision'] ) {
+			$userId = UserMapping::provisionUser( $emailAddress, $attributes );
 		}
 
 		if ( 0 === $userId ) {
 			return [ 'user_id' => 0, 'redirect_url' => self::loginErrorUrl( wp_login_url(), self::ERROR_UNKNOWN_USER ) ];
 		}
 
-		/** Fires after a successful SAML login on the identity site. */
-		do_action( 'pv_ms_sso/saml_login', $userId, get_current_blog_id() );
+		RoleMapping::apply(
+			$userId,
+			UserMapping::attributeValues( $attributes, $samlSettings['role_attribute'] ),
+			$samlSettings['role_map']
+		);
+
+		/**
+		 * Fires after a successful SAML login on the identity site, once mapped
+		 * roles are applied. $attributes holds the verified assertion's attributes
+		 * as name => list of values, with names spelled as the provider sent them.
+		 */
+		do_action( 'pv_ms_sso/saml_login', $userId, get_current_blog_id(), $attributes );
 
 		$storedClientBlogId = $requestPayload['client_blog_id'];
 		$storedState        = $requestPayload['state'];
@@ -316,8 +331,7 @@ final class SamlProvider {
 
 		if ( $result['user_id'] > 0 ) {
 			self::setRequestCookie( '', time() - 3600 );
-			wp_set_current_user( $result['user_id'] );
-			wp_set_auth_cookie( $result['user_id'], true, is_ssl() );
+			self::openIdentitySiteSession( $result['user_id'] );
 		}
 
 		if ( isset( $result['client_blog_id'] ) ) {
@@ -326,6 +340,25 @@ final class SamlProvider {
 		nocache_headers();
 		wp_safe_redirect( $result['redirect_url'] );
 		exit;
+	}
+
+	/**
+	 * Roles are compared with the identity provider only when someone signs in,
+	 * so a group map limits how long one sign-in lasts. A shorter limit set by
+	 * the site stays in force.
+	 */
+	public static function openIdentitySiteSession( int $userId ): void {
+		$limitSession = static fn ( int $seconds ): int => min( $seconds, self::MAPPED_SESSION_SECONDS );
+		$rolesMapped  = [] !== SamlSettings::forNetwork( get_current_network_id() )['role_map'];
+
+		if ( $rolesMapped ) {
+			add_filter( 'auth_cookie_expiration', $limitSession, PHP_INT_MAX );
+		}
+
+		wp_set_current_user( $userId );
+		wp_set_auth_cookie( $userId, true, is_ssl() );
+
+		remove_filter( 'auth_cookie_expiration', $limitSession, PHP_INT_MAX );
 	}
 
 	/**

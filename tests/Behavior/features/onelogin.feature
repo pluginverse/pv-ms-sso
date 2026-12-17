@@ -20,3 +20,12 @@ Feature: Sign in through OneLogin
       Given OneLogin is configured without automatic provisioning
       When Unknown requests OneLogin sign-in to Southmountain
       Then the unknown account is refused
+
+  Rule: Groups at the external provider decide roles on the identity site
+    @SAML-004
+    Scenario: A person who changes teams gets the roles of the new team
+      Given OneLogin is configured without automatic provisioning
+      And the OneLogin group "Support" gives the roles "editor, author"
+      And Riley has the role "administrator" on the identity site
+      When Riley signs in through OneLogin as a member of "Support"
+      Then Riley has exactly the roles "editor, author" on the identity site

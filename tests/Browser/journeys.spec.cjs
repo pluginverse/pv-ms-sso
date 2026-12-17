@@ -125,3 +125,44 @@ test('SAML-001 OneLogin response carries an existing member to requested site', 
   await expect(page).toHaveURL(`${origin('ridgeview')}/wp-admin/`);
   expect((await identity(page, 'ridgeview')).user).toBe('riley');
 });
+
+test('SAML-004 a super admin adds, saves, and removes groups with roles', async ({page}) => {
+  // The root site is plain HTTP and the identity site HTTPS, so sign in without following redirects.
+  await page.request.post('http://localhost:8894/wp-login.php', {
+    form: {log: 'admin', pwd: 'password', 'wp-submit': 'Log In', testcookie: '1'},
+    headers: {Cookie: 'wordpress_test_cookie=WP%20Cookie%20check'},
+    maxRedirects: 0,
+  });
+  await page.goto('http://localhost:8894/wp-admin/network/settings.php?page=pv-ms-sso');
+  const rows = page.locator('#pv-ms-sso-role-map tbody tr');
+  const checkedRoles = row => row.getByRole('checkbox', {checked: true}).evaluateAll(boxes => boxes.map(box => box.value));
+  const save = async () => {
+    await page.getByRole('button', {name: 'Save SAML settings'}).click();
+    await expect(page.getByText('SAML settings saved.')).toBeVisible();
+  };
+
+  await rows.nth(0).getByRole('textbox').fill('Technical Support');
+  await rows.nth(0).getByRole('checkbox', {name: 'Author', exact: true}).check();
+  await rows.nth(0).getByRole('checkbox', {name: 'Editor', exact: true}).check();
+  await page.getByRole('button', {name: 'Add group'}).click();
+  await rows.nth(1).getByRole('textbox').fill('Network Operations');
+  await rows.nth(1).getByRole('checkbox', {name: 'Administrator', exact: true}).check();
+  await save();
+
+  // Two saved groups and the empty row for the next one.
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0).getByRole('textbox')).toHaveValue('Technical Support');
+  expect((await checkedRoles(rows.nth(0))).sort()).toEqual(['author', 'editor']);
+  await expect(rows.nth(1).getByRole('textbox')).toHaveValue('Network Operations');
+  expect(await checkedRoles(rows.nth(1))).toEqual(['administrator']);
+
+  await rows.nth(0).getByRole('button', {name: 'Remove'}).click();
+  await save();
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0).getByRole('textbox')).toHaveValue('Network Operations');
+
+  await rows.nth(0).getByRole('button', {name: 'Remove'}).click();
+  await save();
+  await expect(rows).toHaveCount(1);
+  await expect(rows.nth(0).getByRole('textbox')).toHaveValue('');
+});

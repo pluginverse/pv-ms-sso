@@ -18,9 +18,10 @@ Pluginverse Multisite Single-Sign-On gives each network one identity site. When 
 * **Automatic sign-in** across mapped domains, or a one-click "Continue as {name}" button, per network.
 * **No dead ends**: the single sign-on button appears only for people it will work for. Site-local users just see the WordPress login form.
 * **Your login stays yours**: passwords and two-factor run on the site in front of you. Signing in on one site carries network staff to the others.
-* **Access is never widened**: choose super admins only (default), members of the destination site, or any account. Signing in elsewhere never grants a role.
+* **Access is never widened**: choose super admins only (default), members of the destination site, or any account. Carrying your session to another site never grants a role there.
 * **Several networks, several identity sites**: works across the networks of a multi-network installation that shares one database. Networks with different identity sites stay separate.
-* **External sign-in with SAML 2.0** (OneLogin, Okta, and other providers), with optional account creation on first sign-in. New accounts are always Subscribers.
+* **External sign-in with SAML 2.0** (OneLogin, Okta, and other providers), with optional account creation on first sign-in. New accounts are Subscribers.
+* **Roles from groups**: list groups from your SAML provider and the WordPress roles each one gives. Roles on the identity site follow the groups at every SAML sign-in.
 * **Network settings screen and WP-CLI** commands for status and key rotation.
 
 Sessions are handed over with signed, single-use, 60-second tickets. Each site sets its own cookies for its own domain. No third-party cookies or iframes are used, so it works in every current browser.
@@ -33,7 +34,7 @@ Core multisite single sign-on communicates only between the sites of your own Wo
 
 Optional SAML 2.0 external sign-in is disabled by default. When a network administrator explicitly enables and configures a SAML 2.0 identity provider (such as OneLogin, Okta, Microsoft Entra ID, or Google Workspace) in Network Admin > Settings > SSO or via the `pv_ms_sso/saml_settings` filter:
 
-* **What is sent and when:** Clicking the external sign-in button redirects the user's browser to the administrator-configured IdP single sign-on URL with a standard SAML 2.0 `AuthnRequest` (containing the site's SP entity ID, ACS URL, and optional client site hand-off state). After authentication, the IdP posts a signed SAML 2.0 assertion back to the identity site's ACS URL containing the user's email address and optional name attributes configured in that IdP.
+* **What is sent and when:** Clicking the external sign-in button redirects the user's browser to the administrator-configured IdP single sign-on URL with a standard SAML 2.0 `AuthnRequest` (containing the site's SP entity ID, ACS URL, and optional client site hand-off state). After authentication, the IdP posts a signed SAML 2.0 assertion back to the identity site's ACS URL containing the user's email address and any name and group attributes configured in that IdP. Group names are compared with the list a network administrator entered, and are not stored.
 * **Service terms and privacy:** Because the plugin connects only to the SAML identity provider URL explicitly chosen and configured by your network administrator, data handling is governed by your organization's agreement and privacy policy with your chosen SAML identity provider.
 
 == Installation ==
@@ -63,6 +64,10 @@ Opening a login page makes one quick round trip to the identity site to look for
 
 No. Sign-out is per site. Right after signing out, the login page offers "Continue as {name}" instead of signing you straight back in.
 
+= Which role does someone get after a first SAML sign-in? =
+
+Subscriber, unless a super admin has mapped one of their provider groups to other roles. With such a list, roles on the identity site are updated at every SAML sign-in, and someone in none of the listed groups is a Subscriber. Super admins are never changed.
+
 = Can different networks use different identity sites? =
 
 Yes. Each network designates its own identity site, and sign-in never crosses between networks that designate different ones.
@@ -80,6 +85,7 @@ Yes. In the plugin that styles your login page or in a must-use plugin, add `add
 1. A login page that found your identity-site session offers one click.
 2. Network settings: identity site, who may use single sign-on, automatic sign-in.
 3. External single sign-on (SAML) settings.
+4. Roles from groups: each group at your provider gives one or more roles.
 
 == Changelog ==
 

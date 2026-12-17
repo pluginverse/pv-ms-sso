@@ -5,9 +5,13 @@ declare( strict_types=1 );
 namespace PV\MsSso;
 
 use function array_change_key_case;
+use function array_filter;
+use function array_map;
+use function array_values;
 use function get_user_by;
 use function sanitize_user;
 use function str_contains;
+use function strtolower;
 use function username_exists;
 use function wp_generate_password;
 use function wp_insert_user;
@@ -60,8 +64,8 @@ final class UserMapping {
 	 * as email verification; the local password is random and uncommunicated,
 	 * so SSO remains the only way in.
 	 *
-	 * Every account is a Subscriber on the current (identity) site. Signing in
-	 * never grants more; higher roles are granted to a specific user afterwards.
+	 * Every account is created as a Subscriber on the current (identity) site.
+	 * Higher roles come from the group map (RoleMapping) or are granted by hand.
 	 *
 	 * @param array<string, array<int, string>> $attributes
 	 * @return int user ID, 0 on failure
@@ -118,21 +122,30 @@ final class UserMapping {
 	}
 
 	/**
-	 * Identity providers send names such as "displayName" or "Email", so names
-	 * match in any capitalization. The union keeps an exact match first.
+	 * All non-empty values of one attribute. Identity providers send names such
+	 * as "displayName" or "Email", so names match in any capitalization. An
+	 * exact match comes first.
 	 *
+	 * @param array<string, array<int, string>> $attributes
+	 * @return list<string>
+	 */
+	public static function attributeValues( array $attributes, string $attributeName ): array {
+		$values = $attributes[ $attributeName ]
+			?? array_change_key_case( $attributes, CASE_LOWER )[ strtolower( $attributeName ) ]
+			?? [];
+
+		return array_values( array_filter( array_map( 'trim', $values ), static fn ( string $value ): bool => '' !== $value ) );
+	}
+
+	/**
 	 * @param array<string, array<int, string>> $attributes
 	 * @param string ...$attributeNames lowercase names, in order of preference
 	 */
 	private static function firstAttributeValue( array $attributes, string ...$attributeNames ): string {
-		$valuesByName = $attributes + array_change_key_case( $attributes, CASE_LOWER );
-
 		foreach ( $attributeNames as $attributeName ) {
-			$values = $valuesByName[ $attributeName ] ?? null;
-			$value  = is_array( $values ) ? reset( $values ) : null;
-
-			if ( is_string( $value ) && '' !== trim( $value ) ) {
-				return trim( $value );
+			$values = self::attributeValues( $attributes, $attributeName );
+			if ( [] !== $values ) {
+				return $values[0];
 			}
 		}
 

@@ -11,6 +11,7 @@ use PV\MsSso\SettingsPage;
 use WP_UnitTestCase;
 
 use function add_filter;
+use function add_role;
 use function delete_blog_option;
 use function do_action;
 use function get_blog_option;
@@ -40,6 +41,7 @@ final class SettingsPageTest extends WP_UnitTestCase {
 	private const NONCE_ACTION    = 'pv_wpms_sso_settings';
 	private const STORED_ENTITY   = 'https://idp.example.org/saml/metadata/stored';
 	private const POSTED_ENTITY   = 'https://idp.example.org/saml/metadata/posted';
+	private const IDENTITY_ROLE   = 'Onboarding Manager';
 
 	private int $superAdminUserId;
 	private int $identityBlogId;
@@ -92,13 +94,12 @@ final class SettingsPageTest extends WP_UnitTestCase {
 		parent::tearDown();
 	}
 
-	public function testSamlFormOffersNoRoleAndSaysNewAccountsAreSubscribers(): void {
+	public function testSamlFormOffersNoRoleForEveryoneAndSaysNewAccountsAreSubscribers(): void {
 		$html = $this->renderSettingsPage();
 
 		self::assertStringContainsString( 'name="saml_auto_provision"', $html );
-		self::assertStringContainsString( 'New accounts are Subscribers on the identity site.', $html );
+		self::assertStringContainsString( 'New accounts are Subscribers on the identity site, unless', $html );
 		self::assertStringNotContainsString( 'saml_default_role', $html );
-		self::assertStringNotContainsString( 'administrator', $html );
 	}
 
 	public function testSavingTheSamlFormStoresItAndIgnoresAPostedRole(): void {
@@ -111,6 +112,98 @@ final class SettingsPageTest extends WP_UnitTestCase {
 		self::assertSame( self::POSTED_ENTITY, $storedSettings['idp_entity_id'] );
 		self::assertTrue( $storedSettings['auto_provision'] );
 		self::assertArrayNotHasKey( 'default_role', $storedSettings );
+	}
+
+	public function testGroupTableOffersTheRolesRegisteredOnTheIdentitySite(): void {
+		switch_to_blog( $this->identityBlogId );
+		add_role( self::IDENTITY_ROLE, 'Onboarding manager' );
+		restore_current_blog();
+
+		$html = $this->renderSettingsPage();
+
+		// The empty row and the template for new rows.
+		self::assertStringContainsString( 'name="saml_role_map[0][group]" value=""', $html );
+		self::assertStringContainsString( 'name="saml_role_map[__ROW__][group]"', $html );
+		self::assertStringContainsString( 'value="administrator"', $html );
+		self::assertStringContainsString( 'value="' . self::IDENTITY_ROLE . '"', $html );
+		self::assertStringContainsString( 'every sign-in through your provider replaces the person', $html );
+	}
+
+	public function testSavingTheGroupTableStoresEveryCompleteRow(): void {
+		switch_to_blog( $this->identityBlogId );
+		add_role( self::IDENTITY_ROLE, 'Onboarding manager' );
+		restore_current_blog();
+
+		$html = $this->postSamlForm( [
+			'saml_role_attribute' => 'memberOf',
+			'saml_role_map'       => [
+				'0' => [ 'group' => ' Technical Support ', 'roles' => [ 'editor', self::IDENTITY_ROLE ] ],
+				'3' => [ 'group' => "R&D \\\"Core\\\"", 'roles' => [ 'author' ] ],
+				'4' => [ 'group' => 'Technical Support', 'roles' => [ 'editor', 'author' ] ],
+				'5' => [ 'group' => '' ],
+			],
+		] );
+
+		self::assertStringContainsString( 'SAML settings saved.', $html );
+		$stored = SamlSettings::forNetwork( get_current_network_id() );
+		self::assertSame( 'memberOf', $stored['role_attribute'] );
+		self::assertSame(
+			[
+				'Technical Support' => [ 'editor', self::IDENTITY_ROLE, 'author' ],
+				'R&D "Core"'        => [ 'author' ],
+			],
+			$stored['role_map']
+		);
+
+		self::assertStringContainsString( 'name="saml_role_map[0][group]" value="Technical Support"', $html );
+		self::assertStringContainsString( 'name="saml_role_map[1][group]" value="R&amp;D &quot;Core&quot;"', $html );
+		self::assertStringContainsString( 'name="saml_role_map[2][group]" value=""', $html );
+		self::assertMatchesRegularExpression( '/name="saml_role_map\[0\]\[roles\]\[\]" value="editor"\s+checked/', $html );
+		self::assertDoesNotMatchRegularExpression( '/name="saml_role_map\[0\]\[roles\]\[\]" value="administrator"\s+checked/', $html );
+	}
+
+	public function testClearingTheGroupTableTurnsTheMapOff(): void {
+		SamlSettings::save( get_current_network_id(), [ 'role_map' => [ 'SEO' => [ 'editor' ] ] ] );
+
+		$this->postSamlForm( [ 'saml_role_map' => [ [ 'group' => '' ] ] ] );
+
+		self::assertSame( [], SamlSettings::forNetwork( get_current_network_id() )['role_map'] );
+	}
+
+	/**
+	 * @dataProvider refusedGroupRowProvider
+	 * @param array<string, mixed> $row
+	 */
+	public function testAnIncompleteGroupRowSavesNothingAndKeepsWhatWasTyped( array $row, string $expectedError, string $expectedField ): void {
+		$html = $this->postSamlForm( [ 'saml_role_map' => [ $row ] ] );
+
+		self::assertStringContainsString( 'notice-error', $html );
+		self::assertStringContainsString( $expectedError, $html );
+		self::assertStringContainsString( 'SAML settings were not saved.', $html );
+		self::assertStringContainsString( $expectedField, $html );
+		self::assertStringContainsString( 'value="' . self::POSTED_ENTITY . '"', $html );
+
+		$stored = SamlSettings::forNetwork( get_current_network_id() );
+		self::assertSame( self::STORED_ENTITY, $stored['idp_entity_id'] );
+		self::assertSame( [], $stored['role_map'] );
+	}
+
+	/** @return array<string, array{array<string, mixed>, string, string}> */
+	public static function refusedGroupRowProvider(): array {
+		return [
+			'group without a role'   => [ [ 'group' => 'SEO' ], 'Choose at least one role for the group &quot;SEO&quot;', 'name="saml_role_map[0][group]" value="SEO"' ],
+			'role without a group'   => [ [ 'group' => '', 'roles' => [ 'editor' ] ], 'Enter the group name for every row that has a role', 'name="saml_role_map[0][roles][]" value="editor"  checked' ],
+			'role not on the site'   => [ [ 'group' => 'SEO', 'roles' => [ 'retired_role' ] ], 'These roles are not registered on the identity site: retired_role.', 'name="saml_role_map[0][group]" value="SEO"' ],
+		];
+	}
+
+	public function testWarnsAboutMappedRolesTheIdentitySiteDoesNotRegister(): void {
+		SamlSettings::save( get_current_network_id(), [ 'role_map' => [ 'SEO' => [ 'editor', 'retired_role' ] ] ] );
+
+		$html = $this->renderSettingsPage();
+
+		self::assertStringContainsString( 'mapped to roles the identity site does not register', $html );
+		self::assertStringContainsString( '<code>retired_role</code>', $html );
 	}
 
 	public function testRotateKeyConfirmationUsesDataAttributeAndEnqueuedScript(): void {
@@ -453,7 +546,7 @@ final class SettingsPageTest extends WP_UnitTestCase {
 		return false;
 	}
 
-	/** @param array<string, string> $extraFields */
+	/** @param array<string, mixed> $extraFields */
 	private function postSamlForm( array $extraFields = [] ): string {
 		$_SERVER['REQUEST_METHOD'] = 'POST';
 		$_POST                     = array_merge(

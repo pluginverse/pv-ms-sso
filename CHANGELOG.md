@@ -6,13 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Give people roles on the identity site from their identity-provider groups. Under **Network Admin → Settings → SSO → Roles from groups**, or with `role_attribute` and `role_map` in `pv_ms_sso/saml_settings`, list groups and the roles each one gives. Every SAML sign-in then replaces the person's roles with those of all their listed groups, or with Subscriber when none is listed. Super admins are never changed, and without a list no roles change. While a list exists, a SAML sign-in lasts at most 12 hours on the identity site.
+- Pass the verified assertion's attributes to `pv_ms_sso/saml_login` as a third argument.
+
 ### Changed
 
-- Create every account from a first SAML sign-in as a Subscriber. The role choice under **Network Admin → Settings → SSO** and the `default_role` key of `pv_ms_sso/saml_settings` are gone, and a previously saved role is ignored. Existing accounts keep their roles. Grant higher roles in wp-admin, or from code on `pv_ms_sso/saml_login`.
+- Create every account from a first SAML sign-in as a Subscriber. The role choice under **Network Admin → Settings → SSO** and the `default_role` key of `pv_ms_sso/saml_settings` are gone, and a previously saved role is ignored. Give higher roles through the group list, in wp-admin, or from code on `pv_ms_sso/saml_login`.
 
 ### Fixed
 
 - Read SAML attribute names in any capitalization. `displayName`, `firstName`, and `lastName` were ignored, so new accounts were named after the email address, and a person identified only by an `Email` attribute was refused as unknown.
+- Accept SAML responses that repeat an attribute name, as some providers do once per group. They ended in a fatal error.
 
 ## [0.4.0] - 2026-12-13
 

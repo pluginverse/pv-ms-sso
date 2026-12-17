@@ -18,6 +18,8 @@ final class SamlSettingsTest extends TestCase {
 				'idp_x509cert'   => '',
 				'button_label'   => '',
 				'auto_provision' => false,
+				'role_attribute' => 'groups',
+				'role_map'       => [],
 			],
 			SamlSettings::mergeWithDefaults( [] )
 		);
@@ -32,6 +34,8 @@ final class SamlSettingsTest extends TestCase {
 				'idp_x509cert'   => 'MIIC8DCCAdigAwIBAgIQ==',
 				'button_label'   => 'Sign in with OneLogin',
 				'auto_provision' => true,
+				'role_attribute' => 'memberOf',
+				'role_map'       => [ 'SEO' => [ 'editor', 'seo_manager' ] ],
 			],
 			SamlSettings::mergeWithDefaults( [
 				'enabled'        => true,
@@ -40,6 +44,8 @@ final class SamlSettingsTest extends TestCase {
 				'idp_x509cert'   => "-----BEGIN CERTIFICATE-----\nMIIC8DCCAdigAwIBAgIQ==\n-----END CERTIFICATE-----",
 				'button_label'   => 'Sign in with OneLogin',
 				'auto_provision' => true,
+				'role_attribute' => ' memberOf ',
+				'role_map'       => [ ' SEO ' => [ 'editor', ' seo_manager ', 'editor', '' ] ],
 			] )
 		);
 	}
@@ -53,6 +59,26 @@ final class SamlSettingsTest extends TestCase {
 
 	public function testRoleStoredByAnEarlierVersionIsDropped(): void {
 		self::assertArrayNotHasKey( 'default_role', SamlSettings::mergeWithDefaults( [ 'default_role' => 'administrator' ] ) );
+	}
+
+	/**
+	 * @dataProvider invalidRoleMapProvider
+	 * @param mixed $roleMap
+	 */
+	public function testInvalidRoleMapEntriesAreDropped( $roleMap ): void {
+		self::assertSame( [], SamlSettings::mergeWithDefaults( [ 'role_map' => $roleMap ] )['role_map'] );
+	}
+
+	/** @return array<string, array{mixed}> */
+	public static function invalidRoleMapProvider(): array {
+		return [
+			'not an array'          => [ 'administrator' ],
+			'list of roles'         => [ [ 'administrator' ] ],
+			'role is not a list'    => [ [ 'Staff' => 'administrator' ] ],
+			'group without a name'  => [ [ ' ' => [ 'administrator' ] ] ],
+			'group without a role'  => [ [ 'Staff' => [] ] ],
+			'roles that are no text' => [ [ 'Staff' => [ null, 7, [ 'administrator' ] ] ] ],
+		];
 	}
 
 	public function testNonStringValuesAreIgnored(): void {

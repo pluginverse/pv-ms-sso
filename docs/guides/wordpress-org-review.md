@@ -25,7 +25,9 @@ Review notes may flag `wp_insert_user()` in `src/UserMapping.php`. The optional 
 
 - Auto-provisioning is off by default. Only a super admin of the identity site's network, or code on the server, can turn it on.
 - An account is created only after the signed response from the configured identity provider has been verified, and only when no account has that email address.
-- Every created account is a Subscriber, with no setting to change that (decision 0020). Higher roles are granted to a specific person afterwards.
+- Every account is created as a Subscriber. The role is fixed in the `wp_insert_user()` call, with no setting to change it (decision 0020).
+- Higher roles are a separate step with its own authorization (decision 0021). A super admin lists specific identity-provider groups and the roles each one gives. The list is empty by default. A person gets a listed role only while the verified response places them in that group, and is a Subscriber otherwise.
+- The response can never name a role, and nothing here grants super-admin status.
 
 ## Genuine Plugin Check false positives
 

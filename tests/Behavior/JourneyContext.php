@@ -155,14 +155,42 @@ final class JourneyContext implements Context {
 
     #[When(':person requests OneLogin sign-in to :site')]
     public function oneLogin( string $person, string $site ): void {
+        $this->signInThroughOneLogin( $person, $this->fixture->sites[ $site ], [] );
+    }
+
+    /** @param array<int, array{string, array<int, string>}> $attributes */
+    private function signInThroughOneLogin( string $person, ?int $clientBlogId, array $attributes ): void {
         $this->fixture->enter( 'Hub' );
-        $started = \PV\MsSso\SamlProvider::startRequest( $this->fixture->sites[ $site ], 'bdd-state' );
+        $started = \PV\MsSso\SamlProvider::startRequest( $clientBlogId, 'bdd-state' );
         parse_str( (string) parse_url( $started['redirect_url'], PHP_URL_QUERY ), $arguments );
         $xml = gzinflate( base64_decode( $arguments['SAMLRequest'] ) );
         Assert::assertSame( 1, preg_match( '/ID="([^"]+)"/', $xml, $matches ) );
-        $signedResponse = \PV\MsSso\Tests\Support\SignedSamlResponse::build( $matches[1], strtolower( $person ) . '@example.test', $this->samlPrivateKey, $this->samlCertificate );
+        $signedResponse = \PV\MsSso\Tests\Support\SignedSamlResponse::build( $matches[1], strtolower( $person ) . '@example.test', $this->samlPrivateKey, $this->samlCertificate, null, $attributes );
         $result = \PV\MsSso\SamlProvider::processSamlResponse( $signedResponse, $started['cookie_value'] );
         $this->callbackUrl = $result['redirect_url'];
+    }
+
+    #[Given('the OneLogin group :group gives the roles :roles')]
+    public function mapOneLoginGroup( string $group, string $roles ): void {
+        $this->fixture->enter( 'Hub' );
+        \PV\MsSso\SamlSettings::save( get_current_network_id(), [ 'role_map' => [ $group => explode( ', ', $roles ) ] ] );
+    }
+
+    #[Given(':person has the role :role on the identity site')]
+    public function giveIdentitySiteRole( string $person, string $role ): void {
+        $this->fixture->enter( 'Hub' );
+        ( new \WP_User( $this->fixture->users[ $person ] ) )->set_role( $role );
+    }
+
+    #[When(':person signs in through OneLogin as a member of :group')]
+    public function oneLoginAsGroupMember( string $person, string $group ): void {
+        $this->signInThroughOneLogin( $person, null, [ [ 'groups', [ $group ] ] ] );
+    }
+
+    #[Then(':person has exactly the roles :roles on the identity site')]
+    public function hasIdentitySiteRoles( string $person, string $roles ): void {
+        $this->fixture->enter( 'Hub' );
+        Assert::assertSame( explode( ', ', $roles ), array_values( ( new \WP_User( $this->fixture->users[ $person ] ) )->roles ) );
     }
 
     #[Then('the unknown account is refused')]

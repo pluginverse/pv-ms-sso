@@ -10,12 +10,14 @@ use function array_diff;
 use function array_key_exists;
 use function array_keys;
 use function array_map;
+use function count;
 use function esc_html;
 use function filter_var;
 use function get_current_network_id;
 use function get_network_option;
 use function has_filter;
 use function implode;
+use function in_array;
 use function is_array;
 use function is_bool;
 use function preg_replace;
@@ -30,6 +32,9 @@ use const FILTER_VALIDATE_BOOLEAN;
  *
  * The SAML flow only runs on the network's identity site; these settings
  * describe the IdP application (OneLogin, Okta, ...).
+ *
+ * @phpstan-type RoleMap array<array-key, list<string>>
+ * @phpstan-type SamlSettingsShape array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool, role_attribute: string, role_map: RoleMap}
  */
 final class SamlSettings {
 
@@ -40,8 +45,10 @@ final class SamlSettings {
 	public const SOURCE_INVALID_FILTER = 'invalid_filter';
 	public const SOURCE_DATABASE       = 'database';
 
+	public const DEFAULT_ROLE_ATTRIBUTE = 'groups';
+
 	/**
-	 * @var array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool}
+	 * @var SamlSettingsShape
 	 */
 	private const DEFAULTS = [
 		'enabled'        => false,
@@ -50,13 +57,15 @@ final class SamlSettings {
 		'idp_x509cert'   => '',
 		'button_label'   => '',
 		'auto_provision' => false,
+		'role_attribute' => self::DEFAULT_ROLE_ATTRIBUTE,
+		'role_map'       => [],
 	];
 
 	/**
 	 * Pure: merges raw stored input with defaults and normalization. No WordPress calls.
 	 *
 	 * @param array<string, mixed> $rawSettings
-	 * @return array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool}
+	 * @return SamlSettingsShape
 	 */
 	public static function mergeWithDefaults( array $rawSettings ): array {
 		return array_merge( self::DEFAULTS, [
@@ -66,6 +75,10 @@ final class SamlSettings {
 			'idp_x509cert'   => self::certSetting( $rawSettings ),
 			'button_label'   => self::textSetting( $rawSettings, 'button_label' ),
 			'auto_provision' => self::boolSetting( $rawSettings, 'auto_provision', self::DEFAULTS['auto_provision'] ),
+			'role_attribute' => '' !== self::textSetting( $rawSettings, 'role_attribute' )
+				? self::textSetting( $rawSettings, 'role_attribute' )
+				: self::DEFAULT_ROLE_ATTRIBUTE,
+			'role_map'       => self::roleMapSetting( $rawSettings ),
 		] );
 	}
 
@@ -74,7 +87,7 @@ final class SamlSettings {
 	 * the short-circuit code filter responds. Non-null invalid filter returns
 	 * fail closed with SAML disabled and zero database access.
 	 *
-	 * @return array{settings: array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool}, filtered: bool, source: 'filter'|'invalid_filter'|'database'}
+	 * @return array{settings: SamlSettingsShape, filtered: bool, source: 'filter'|'invalid_filter'|'database'}
 	 */
 	public static function resolveForNetwork( int $networkId ): array {
 		$filterResult = self::readFilterForNetwork( $networkId );
@@ -101,7 +114,7 @@ final class SamlSettings {
 	}
 
 	/**
-	 * @return array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool}
+	 * @return SamlSettingsShape
 	 */
 	public static function forNetwork( int $networkId ): array {
 		return self::resolveForNetwork( $networkId )['settings'];
@@ -144,7 +157,7 @@ final class SamlSettings {
 	/**
 	 * Pure: check whether normalized SAML settings are complete enough to run.
 	 *
-	 * @param array{enabled: bool, idp_entity_id: string, idp_sso_url: string, idp_x509cert: string, button_label: string, auto_provision: bool} $settings
+	 * @param SamlSettingsShape $settings
 	 */
 	public static function settingsAreConfigured( array $settings ): bool {
 		return $settings['enabled']
@@ -204,6 +217,15 @@ final class SamlSettings {
 		}
 
 		/** @var array<string, mixed> $filteredRaw */
+		$filteredRoleMap = $filteredRaw['role_map'] ?? [];
+		if ( ! is_array( $filteredRoleMap ) || count( $filteredRoleMap ) !== count( self::roleMapSetting( $filteredRaw ) ) ) {
+			_doing_it_wrong(
+				'pv_ms_sso/saml_settings',
+				'role_map returned by pv_ms_sso/saml_settings must map each group name to a list of role names; other entries are ignored.',
+				'0.5.0'
+			);
+		}
+
 		return [ 'source' => self::SOURCE_FILTER, 'settings' => $filteredRaw ];
 	}
 
@@ -233,6 +255,41 @@ final class SamlSettings {
 		$value = $rawSettings[ $settingName ] ?? '';
 
 		return is_string( $value ) ? trim( $value ) : '';
+	}
+
+	/**
+	 * Group name => role names. Entries without a name or a role are dropped.
+	 *
+	 * @param array<string, mixed> $rawSettings
+	 * @return RoleMap
+	 */
+	private static function roleMapSetting( array $rawSettings ): array {
+		$rawRoleMap = $rawSettings['role_map'] ?? [];
+		if ( ! is_array( $rawRoleMap ) ) {
+			return [];
+		}
+
+		$roleMap = [];
+		foreach ( $rawRoleMap as $rawGroupName => $rawRoleNames ) {
+			$groupName = trim( (string) $rawGroupName );
+			if ( '' === $groupName || ! is_array( $rawRoleNames ) ) {
+				continue;
+			}
+
+			$roleNames = [];
+			foreach ( $rawRoleNames as $rawRoleName ) {
+				$roleName = is_string( $rawRoleName ) ? trim( $rawRoleName ) : '';
+				if ( '' !== $roleName && ! in_array( $roleName, $roleNames, true ) ) {
+					$roleNames[] = $roleName;
+				}
+			}
+
+			if ( [] !== $roleNames ) {
+				$roleMap[ $groupName ] = $roleNames;
+			}
+		}
+
+		return $roleMap;
 	}
 
 	/** @param array<string, mixed> $rawSettings */

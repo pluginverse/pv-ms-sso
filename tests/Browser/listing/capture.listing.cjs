@@ -42,7 +42,7 @@ test('screenshot 1: one click after signing out', async ({page}) => {
   await page.screenshot({path: output('screenshot-1.png')});
 });
 
-test('screenshots 2 and 3: network settings', async ({page}) => {
+test('screenshots 2 to 4: network settings', async ({page}) => {
   await page.setViewportSize({width: 1280, height: 860});
   // The fixture's root site is plain HTTP while its identity site is HTTPS, so
   // browser redirects between them cannot complete. Sign in without following them.
@@ -58,4 +58,22 @@ test('screenshots 2 and 3: network settings', async ({page}) => {
   await saml.scrollIntoViewIfNeeded();
   await saml.evaluate(heading => window.scrollTo(0, heading.getBoundingClientRect().top + window.scrollY - 60));
   await page.screenshot({path: output('screenshot-3.png')});
+
+  // Typed into the form and never saved, so the fixture keeps its empty map.
+  const groups = [
+    ['Technical Support', ['Editor', 'Author']],
+    ['Web Editors', ['Editor']],
+    ['Network Operations', ['Administrator']],
+  ];
+  const rows = page.locator('#pv-ms-sso-role-map tbody tr');
+  for (const [index, [group, roles]] of groups.entries()) {
+    if (index > 0) await page.getByRole('button', {name: 'Add group'}).click();
+    await rows.nth(index).getByRole('textbox').fill(group);
+    for (const role of roles) await rows.nth(index).getByRole('checkbox', {name: role, exact: true}).check();
+  }
+  await page.getByRole('heading', {name: 'Roles from groups'}).evaluate(heading => {
+    document.activeElement.blur();
+    window.scrollTo(0, heading.getBoundingClientRect().top + window.scrollY - 60);
+  });
+  await page.screenshot({path: output('screenshot-4.png')});
 });

@@ -4,10 +4,12 @@ declare( strict_types=1 );
 
 namespace PV\MsSso;
 
+use function count;
 use function get_blog_details;
 use function get_blog_option;
 use function get_current_network_id;
 use function get_site_url;
+use function implode;
 use function is_string;
 use function rest_url;
 use function restore_current_blog;
@@ -106,6 +108,7 @@ final class Commands {
 		switch_to_blog( $idpBlogId );
 		$metadataUrl = rest_url( AuthorizeEndpoint::REST_NAMESPACE . SamlMetadata::ROUTE );
 		$acsUrl      = SamlProvider::acsUrl();
+		$siteRoles   = RoleMapping::registeredRoles();
 		restore_current_blog();
 
 		if ( 'https' === $idpScheme ) {
@@ -126,6 +129,19 @@ final class Commands {
 			WP_CLI::log( sprintf( '    idp entity: %s', $samlSettings['idp_entity_id'] ) );
 		}
 		WP_CLI::log( sprintf( '    auto-provision: %s', $samlSettings['auto_provision'] ? 'on' : 'off' ) );
+		WP_CLI::log(
+			sprintf(
+				'    roles from groups: %s',
+				[] === $samlSettings['role_map']
+					? 'off'
+					: sprintf( '%d mapped, read from attribute "%s"', count( $samlSettings['role_map'] ), $samlSettings['role_attribute'] )
+			)
+		);
+
+		$unregisteredRoles = RoleMapping::unregisteredRoles( $samlSettings['role_map'], $siteRoles );
+		if ( [] !== $unregisteredRoles ) {
+			WP_CLI::warning( sprintf( 'Groups are mapped to roles the identity site does not register, so nobody gets them: %s', implode( ', ', $unregisteredRoles ) ) );
+		}
 
 		if ( KeyStore::SOURCE_INVALID_FILTER === $resolvedKey['source'] ) {
 			WP_CLI::warning( 'pv_ms_sso/signing_key returned an invalid value; tickets cannot be verified until it returns 64 lowercase hexadecimal characters.' );

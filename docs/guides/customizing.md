@@ -86,6 +86,11 @@ add_filter( 'pv_ms_sso/saml_settings', static function ( $settings, int $network
         'idp_x509cert'   => (string) getenv( 'PV_MS_SSO_SAML_X509CERT' ),
         'button_label'   => 'Sign in with OneLogin',
         'auto_provision' => false,
+        'role_attribute' => 'groups',
+        'role_map'       => [
+            'Web Editors'       => [ 'editor' ],
+            'Technical Support' => [ 'editor', 'dns_manager' ],
+        ],
     ];
 }, 10, 2 );
 ```
@@ -100,25 +105,42 @@ add_filter( 'pv_ms_sso/saml_settings', '__return_empty_array' );
 
 If you only filter `pv_ms_sso/saml_settings` (for example, to keep SAML IdP config in environment variables while still managing network SSO in the admin UI), **Settings → SSO** stays visible and only the SAML form is replaced with a read-only notice.
 
-## Grant roles to people who sign in through SAML
+## Give people roles from their identity-provider groups
 
-Accounts created on a first SAML sign-in are always Subscribers on the identity site ([decision 0020](../decisions/0020-create-every-saml-account-as-subscriber.md)). If your own code knows which people need more, grant their role on `pv_ms_sso/saml_login`. It fires on the identity site on every successful SAML sign-in, for new and existing accounts, before the visitor continues.
+Accounts created on a first SAML sign-in are Subscribers on the identity site ([decision 0020](../decisions/0020-create-every-saml-account-as-subscriber.md)). To give people more, map their groups to roles under **Network Admin → Settings → SSO → Roles from groups**, or in code with `role_attribute` and `role_map` as shown above ([decision 0021](../decisions/0021-map-identity-provider-groups-to-roles.md)).
+
+1. Configure the provider to send each person's groups as a SAML attribute, one value per group.
+2. Enter the attribute's name, then each group exactly as the provider sends it, with one or more roles.
+3. Check the map before you save it. From then on every SAML sign-in replaces the person's roles on the identity site, including roles given by hand. Anyone in none of the listed groups becomes a Subscriber.
+
+Someone in several listed groups gets all of their roles. WordPress adds up the capabilities of those roles, with one exception: a role that sets a capability to `false` removes it from the roles before it.
+
+Super admins are never changed, so a wrong map cannot lock you out. An empty map leaves all roles to WordPress.
+
+### Provider notes
+
+- **OneLogin**: add a parameter with **Include in SAML assertion** and **Multi-value parameter** selected, so each role or group arrives as its own value. A single value such as `Editors;Support` is read as one group with that name.
+- **Okta**: add a group attribute statement and filter it to the groups you map.
+- **Microsoft Entra ID**: the group claim's name is a URL, `http://schemas.microsoft.com/ws/2008/06/identity/claims/groups`, and its values are object IDs unless you choose another source attribute. Entra leaves the groups out for someone in more than 150 of them, which makes that person a Subscriber here; send only the groups assigned to the application. Set the signing option to include the response, because this plugin refuses responses where only the assertion is signed.
+
+### Roles on other sites, or your own rule
+
+The map covers the identity site. For anything else, use `pv_ms_sso/saml_login`. It fires on the identity site on every successful SAML sign-in, for new and existing accounts, after the map is applied and before the visitor continues. Its third argument holds the attributes of the verified assertion.
 
 ```php
-add_action( 'pv_ms_sso/saml_login', static function ( int $userId ): void {
-    $user = get_userdata( $userId );
-    if ( false === $user ) {
-        return;
-    }
+add_action( 'pv_ms_sso/saml_login', static function ( int $userId, int $blogId, array $attributes ): void {
+    $groups   = $attributes['groups'] ?? [];
+    $shopSite = 12;
 
-    // Your own rule: decide per person, never for everyone who signs in.
-    if ( in_array( $user->user_email, my_site_administrator_emails(), true ) ) {
-        $user->set_role( 'administrator' );
+    if ( in_array( 'Shop Managers', $groups, true ) ) {
+        add_user_to_blog( $shopSite, $userId, 'editor' );
+    } elseif ( is_user_member_of_blog( $userId, $shopSite ) ) {
+        remove_user_from_blog( $userId, $shopSite );
     }
-} );
+}, 10, 3 );
 ```
 
-`set_role()` replaces the person's roles on the identity site; use `add_role()` to keep the ones they have. Roles on other sites are not affected.
+Attribute names in this array are spelled the way the provider sends them. Take access away in the same place you give it, as the example does, or it outlasts the group.
 
 ## Configure a signing key
 

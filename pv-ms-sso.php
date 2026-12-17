@@ -84,6 +84,7 @@ function class_autoloader( string $class ): void {
 		LocalSessionBridge::class => __DIR__ . '/src/LocalSessionBridge.php',
 		LoginScreen::class => __DIR__ . '/src/LoginScreen.php',
 		RedirectGuard::class => __DIR__ . '/src/RedirectGuard.php',
+		RoleMapping::class => __DIR__ . '/src/RoleMapping.php',
 		SamlFlow::class => __DIR__ . '/src/SamlFlow.php',
 		SamlMetadata::class => __DIR__ . '/src/SamlMetadata.php',
 		SamlProvider::class => __DIR__ . '/src/SamlProvider.php',

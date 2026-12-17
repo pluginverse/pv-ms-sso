@@ -8,7 +8,7 @@ slug=pv-ms-sso
 repo=https://plugins.svn.wordpress.org/$slug
 archive=dist/$slug.zip
 test -f "$archive" || { echo "Missing release archive: $archive" >&2; exit 1; }
-for file in banner-772x250.png banner-1544x500.png icon-128x128.png icon-256x256.png screenshot-1.png screenshot-2.png screenshot-3.png; do
+for file in banner-772x250.png banner-1544x500.png icon-128x128.png icon-256x256.png screenshot-1.png screenshot-2.png screenshot-3.png screenshot-4.png; do
   test -f ".wordpress-org/$file" || { echo "Missing tagged artwork: $file" >&2; exit 1; }
 done
 workdir=$(mktemp -d)

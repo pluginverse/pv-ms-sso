@@ -30,7 +30,7 @@ Existing local sessions that predate a hand-off are not discovered across domain
 - **Root-site or designated-site identity** per network; designating another network's site gives cross-network SSO with zero extra registration.
 - **Scopes**: super admins only (default), members of the destination site, or any account in the shared installation — enforced at mint *and* at redemption, filterable.
 - **Login-page session check**: automatic sign-in or one-click "Continue as", and no button for anyone it would refuse.
-- **External SSO via SAML 2.0** (OneLogin, Okta, any SAML IdP): one more button on every login screen, terminating at the identity site and continuing through the same ticket flow. Email-based user mapping with opt-in auto-provisioning. See [External SSO (SAML)](#external-sso-saml).
+- **External SSO via SAML 2.0** (OneLogin, Okta, any SAML IdP): one more button on every login screen, terminating at the identity site and continuing through the same ticket flow. Email-based user mapping, opt-in auto-provisioning, and roles from identity-provider groups. See [External SSO (SAML)](#external-sso-saml).
 - **Network settings screen** (Settings → SSO) and **WP-CLI** (`wp pv-ms-sso status`, `wp pv-ms-sso rotate-key`).
 - **Key management**: one HMAC key per identity site, lazily generated, rotatable from the UI or CLI, overridable via the `pv_ms_sso/signing_key` filter or a `PV_MS_SSO_KEY` wp-config constant.
 - **Code-first configuration**: short-circuit filters (`pv_ms_sso/settings`, `pv_ms_sso/saml_settings`, `pv_ms_sso/signing_key`) supply configuration from code or secret vaults with zero database reads and hide the corresponding admin forms automatically.
@@ -79,7 +79,8 @@ Setup, under **Network Admin → Settings → SSO → External single sign-on (S
 
 1. Enable it and paste the three IdP application values (entity ID, single sign-on URL, X.509 certificate).
 2. Copy the shown **metadata URL** and **ACS URL** into the OneLogin application (SAML 2.0 connector). Set the NameID to email and keep the default *Sign SAML Response* (message-signed, RSA-SHA256).
-3. Pick a button label (default "Sign in with OneLogin") and decide whether unknown emails may auto-provision network users (off by default). New accounts are always Subscribers on the identity site; grant higher roles in wp-admin or [from code](docs/guides/customizing.md#grant-roles-to-people-who-sign-in-through-saml).
+3. Pick a button label (default "Sign in with OneLogin") and decide whether unknown emails may auto-provision network users (off by default). New accounts are Subscribers on the identity site.
+4. Optional: under **Roles from groups**, list groups from your provider and the WordPress roles each one gives. Someone in several groups gets all of their roles. Once a group is listed, every SAML sign-in replaces the person's roles on the identity site, and anyone without a listed group becomes a Subscriber. Super admins are never changed. See [provider notes and roles on other sites](docs/guides/customizing.md#give-people-roles-from-their-identity-provider-groups).
 
 Users signing in through SAML pass the same destination-network scope as everyone else — set **Who can use single sign-on** to `network_users` or `site_members` when the IdP is the front door.
 
@@ -108,7 +109,7 @@ See [Customization](https://github.com/pluginverse/pv-ms-sso/blob/main/docs/guid
 ### Actions
 
 - `pv_ms_sso/sso_login` ($user_id, $blog_id, $ticket) — fires after a successful SSO login, before the final redirect.
-- `pv_ms_sso/saml_login` ($user_id, $blog_id) — fires after a successful SAML login on the identity site.
+- `pv_ms_sso/saml_login` ($user_id, $blog_id, $attributes) — fires after a successful SAML login on the identity site, once mapped roles are applied. `$attributes` holds the verified assertion's attributes.
 - `pv_ms_sso/saml_validation_failed` ($reason, $current_user_id) — validation failure detail for admin logging; never shown to users.
 
 ## Development
