@@ -657,6 +657,80 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		];
 	}
 
+	/**
+	 * @dataProvider severalSpellingsProvider
+	 * @param array<int, array{string, array<int, string>}> $extraAttributes
+	 */
+	public function testGroupsCountInEverySpellingOfTheAttribute( array $extraAttributes ): void {
+		$this->mapGroupsToRoles();
+
+		self::assertSame( [ 'editor', 'contributor', 'administrator' ], $this->rolesAfterSamlSignIn( 'spelled@example.org', $extraAttributes ) );
+	}
+
+	/** @return array<string, array{array<int, array{string, array<int, string>}>}> */
+	public static function severalSpellingsProvider(): array {
+		return [
+			'two other spellings'            => [ [ [ 'Groups', [ 'SEO' ] ], [ 'GROUPS', [ 'Network Admins' ] ] ] ],
+			'the exact spelling is empty'    => [ [ [ 'groups', [] ], [ 'Groups', [ 'SEO', 'Network Admins' ] ] ] ],
+			'the exact spelling and another' => [ [ [ 'groups', [ 'SEO' ] ], [ 'Groups', [ 'Network Admins' ] ] ] ],
+		];
+	}
+
+	public function testARegisteredRoleIsGivenWhenAnotherRoleOfTheGroupIsNot(): void {
+		SamlSettings::save( get_current_network_id(), [ 'role_map' => [ 'SEO' => [ 'retired_role', 'editor' ] ] ] );
+
+		self::assertSame( [ 'editor' ], $this->rolesAfterSamlSignIn( 'partly.mapped@example.org', [ [ 'groups', [ 'SEO' ] ] ] ) );
+	}
+
+	public function testCapabilitiesGrantedToAPersonSurviveARoleChange(): void {
+		$this->mapGroupsToRoles();
+		$userId = $this->createIdentitySiteUser( 'trusted.person@example.org', 'administrator' );
+		$this->becomeIdpSite();
+		( new \WP_User( $userId ) )->add_cap( 'manage_dns' );
+		restore_current_blog();
+
+		self::assertSame( [ 'subscriber' ], $this->rolesAfterSamlSignIn( 'trusted.person@example.org' ) );
+
+		$this->becomeIdpSite();
+		$hasGrantedCapability = ( new \WP_User( $userId ) )->has_cap( 'manage_dns' );
+		restore_current_blog();
+		self::assertTrue( $hasGrantedCapability );
+	}
+
+	public function testWithoutASubscriberRoleAPersonWithoutAMappedGroupHasNoRole(): void {
+		$this->mapGroupsToRoles();
+		$userId      = $this->createIdentitySiteUser( 'former.admin@example.org', 'administrator' );
+		$roleChanges = 0;
+		$listener    = static function () use ( &$roleChanges ): void {
+			$roleChanges++;
+		};
+
+		$this->becomeIdpSite();
+		remove_role( 'subscriber' );
+		add_action( 'set_user_role', $listener );
+		try {
+			self::assertSame( [], $this->rolesAfterSamlSignIn( 'former.admin@example.org' ) );
+			self::assertSame( [], $this->rolesAfterSamlSignIn( 'former.admin@example.org' ) );
+			self::assertSame( [], ( new \WP_User( $userId ) )->caps );
+		} finally {
+			remove_action( 'set_user_role', $listener );
+			add_role( 'subscriber', 'Subscriber', [ 'read' => true, 'level_0' => true ] );
+			restore_current_blog();
+		}
+
+		self::assertSame( 1, $roleChanges );
+	}
+
+	public function testTheMapAppliesToASuperAdminOfAnotherNetwork(): void {
+		$this->mapGroupsToRoles();
+		$userId         = $this->createIdentitySiteUser( 'other.owner@example.org', 'administrator' );
+		$otherNetworkId = self::factory()->network->create( [ 'domain' => 'owned-elsewhere.test', 'path' => '/' ] );
+		update_network_option( $otherNetworkId, 'site_admins', [ (string) get_userdata( $userId )->user_login ] );
+
+		self::assertSame( [ 'editor', 'contributor' ], $this->rolesAfterSamlSignIn( 'other.owner@example.org', [ [ 'groups', [ 'SEO' ] ] ] ) );
+		self::assertTrue( TrustPolicy::isSuperAdminOfNetwork( $userId, $otherNetworkId ) );
+	}
+
 	public function testGroupsMatchWhenTheProviderRepeatsTheAttribute(): void {
 		$this->mapGroupsToRoles();
 
@@ -765,6 +839,32 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		} finally {
 			remove_filter( SamlSettings::SETTINGS_FILTER, $samlFilter );
 		}
+	}
+
+	/**
+	 * @dataProvider partlyInvalidMapProvider
+	 * @param array<string, mixed> $roleMap
+	 */
+	public function testAnyIgnoredPartOfAMapFromCodeIsReported( array $roleMap ): void {
+		$samlFilter = static fn (): array => [ 'role_map' => $roleMap ];
+
+		$this->setExpectedIncorrectUsage( SamlSettings::SETTINGS_FILTER );
+		add_filter( SamlSettings::SETTINGS_FILTER, $samlFilter );
+		try {
+			self::assertSame( [ 'SEO' => [ 'editor' ] ], SamlSettings::forNetwork( get_current_network_id() )['role_map'] );
+		} finally {
+			remove_filter( SamlSettings::SETTINGS_FILTER, $samlFilter );
+		}
+	}
+
+	/** @return array<string, array{array<string, mixed>}> */
+	public static function partlyInvalidMapProvider(): array {
+		return [
+			'a role that is not text'         => [ [ 'SEO' => [ 'editor', 123 ] ] ],
+			'a list inside the list'          => [ [ 'SEO' => [ 'editor', [ 'administrator' ] ] ] ],
+			'an empty role'                   => [ [ 'SEO' => [ 'editor', '' ] ] ],
+			'two names that differ in spaces' => [ [ ' SEO' => [ 'administrator' ], 'SEO' => [ 'editor' ] ] ],
+		];
 	}
 
 	/**

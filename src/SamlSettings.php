@@ -218,7 +218,7 @@ final class SamlSettings {
 
 		/** @var array<string, mixed> $filteredRaw */
 		$filteredRoleMap = $filteredRaw['role_map'] ?? [];
-		if ( ! is_array( $filteredRoleMap ) || count( $filteredRoleMap ) !== count( self::roleMapSetting( $filteredRaw ) ) ) {
+		if ( ! is_array( $filteredRoleMap ) || count( $filteredRoleMap, COUNT_RECURSIVE ) !== count( self::roleMapSetting( $filteredRaw ), COUNT_RECURSIVE ) ) {
 			_doing_it_wrong(
 				'pv_ms_sso/saml_settings',
 				'role_map returned by pv_ms_sso/saml_settings must map each group name to a list of role names; other entries are ignored.',

@@ -110,7 +110,7 @@ If you only filter `pv_ms_sso/saml_settings` (for example, to keep SAML IdP conf
 Accounts created on a first SAML sign-in are Subscribers on the identity site ([decision 0020](../decisions/0020-create-every-saml-account-as-subscriber.md)). To give people more, map their groups to roles under **Network Admin → Settings → SSO → Roles from groups**, or in code with `role_attribute` and `role_map` as shown above ([decision 0021](../decisions/0021-map-identity-provider-groups-to-roles.md)).
 
 1. Configure the provider to send each person's groups as a SAML attribute, one value per group.
-2. Enter the attribute's name, then each group exactly as the provider sends it, with one or more roles.
+2. Enter the attribute's name, then each group exactly as the provider sends it, with one or more roles. The screen refuses a name that WordPress would change on saving, such as one with `<` or repeated spaces; rename the group or map it in code.
 3. Check the map before you save it. From then on every SAML sign-in replaces the person's roles on the identity site, including roles given by hand. Anyone in none of the listed groups becomes a Subscriber.
 
 Someone in several listed groups gets all of their roles. WordPress adds up the capabilities of those roles, with one exception: a role that sets a capability to `false` removes it from the roles before it.
@@ -119,7 +119,7 @@ Super admins of the identity site's network are never changed, so a wrong map ca
 
 ### Provider notes
 
-- **OneLogin**: add a parameter with **Include in SAML assertion** and **Multi-value parameter** selected, so each role or group arrives as its own value. A single value such as `Editors;Support` is read as one group with that name.
+- **OneLogin**: add a parameter with **Include in SAML assertion** and **Multi-value parameter** selected, then choose the source, such as **User Roles**, with **Semicolon Delimited Input (Multi-value output)**. Each role then arrives as its own value. Without that option, OneLogin can send one value such as `Editors;Support`, which is read as one group with that name.
 - **Okta**: add a group attribute statement and filter it to the groups you map.
 - **Microsoft Entra ID**: the group claim's name is a URL, `http://schemas.microsoft.com/ws/2008/06/identity/claims/groups`, and its values are object IDs unless you choose another source attribute. Entra leaves the groups out for someone in more than 150 of them, which makes that person a Subscriber here; send only the groups assigned to the application. Set the signing option to include the response, because this plugin refuses responses where only the assertion is signed.
 

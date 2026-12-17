@@ -9,6 +9,8 @@ use function add_action;
 use function add_query_arg;
 use function array_filter;
 use function array_key_exists;
+use function array_keys;
+use function array_merge;
 use function array_unique;
 use function array_values;
 use function check_admin_referer;
@@ -39,6 +41,7 @@ use function sanitize_text_field;
 use function sanitize_textarea_field;
 use function sprintf;
 use function switch_to_blog;
+use function trim;
 use function wp_enqueue_script;
 use function wp_unslash;
 use WP_Site;
@@ -303,8 +306,17 @@ final class SettingsPage {
 			: '';
 
 		if ( 'save_saml_settings' === $postedAction ) {
+			// Only compared with the sanitized values and shown again, never saved.
+			$typedRoleAttribute = isset( $_POST['saml_role_attribute'] ) && is_string( $_POST['saml_role_attribute'] )
+				? trim( wp_unslash( $_POST['saml_role_attribute'] ) ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Compared with its sanitized value and shown again escaped; never saved.
+				: '';
+			$typedRoleMap       = isset( $_POST['saml_role_map'] ) && is_array( $_POST['saml_role_map'] )
+				? self::postedRoleMap( map_deep( wp_unslash( $_POST['saml_role_map'] ), 'trim' ) ) // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Compared with its sanitized value and shown again escaped; never saved.
+				: [];
+
 			return self::handleSamlPost(
 				$networkId,
+				[ 'role_attribute' => $typedRoleAttribute, 'role_map' => $typedRoleMap ],
 				[
 					'enabled'        => isset( $_POST['saml_enabled'] ),
 					'idp_entity_id'  => isset( $_POST['saml_idp_entity_id'] ) && is_string( $_POST['saml_idp_entity_id'] )
@@ -544,10 +556,11 @@ final class SettingsPage {
 	}
 
 	/**
+	 * @param array{role_attribute: string, role_map: array<array-key, list<string>>} $typedRoleSettings before sanitizing
 	 * @param SamlSettingsShape $postedSettings
 	 * @return Notice
 	 */
-	private static function handleSamlPost( int $currentNetworkId, array $postedSettings ): array {
+	private static function handleSamlPost( int $currentNetworkId, array $typedRoleSettings, array $postedSettings ): array {
 		$idpBlogId    = Settings::resolveIdpBlogId( $currentNetworkId );
 		$idpNetworkId = self::networkIdForBlog( $idpBlogId, $currentNetworkId );
 
@@ -565,12 +578,15 @@ final class SettingsPage {
 			];
 		}
 
-		$roleMapError = self::roleMapError( $postedSettings['role_map'], $idpBlogId );
-		if ( '' !== $roleMapError ) {
+		$roleSettingsError = self::alteredNameError( $typedRoleSettings );
+		if ( '' === $roleSettingsError ) {
+			$roleSettingsError = self::roleMapError( $postedSettings['role_map'], $idpBlogId );
+		}
+		if ( '' !== $roleSettingsError ) {
 			return [
 				'type'                  => 'error',
-				'message'               => $roleMapError . ' ' . __( 'SAML settings were not saved.', 'pv-ms-sso' ),
-				'unsaved_saml_settings' => $postedSettings,
+				'message'               => $roleSettingsError . ' ' . __( 'SAML settings were not saved.', 'pv-ms-sso' ),
+				'unsaved_saml_settings' => array_merge( $postedSettings, $typedRoleSettings ),
 			];
 		}
 
@@ -608,6 +624,28 @@ final class SettingsPage {
 		}
 
 		return $roleMap;
+	}
+
+	/**
+	 * Names must match the provider's exactly. Sanitizing turns "Staff <Admins>"
+	 * into "Staff", which would give the roles to another group.
+	 *
+	 * @param array{role_attribute: string, role_map: array<array-key, list<string>>} $typedRoleSettings
+	 * @return string which name cannot be saved, '' when all can
+	 */
+	private static function alteredNameError( array $typedRoleSettings ): string {
+		foreach ( [ $typedRoleSettings['role_attribute'], ...array_keys( $typedRoleSettings['role_map'] ) ] as $typedName ) {
+			if ( sanitize_text_field( (string) $typedName ) !== (string) $typedName ) {
+				return sprintf(
+					/* translators: 1: group or attribute name, 2: filter name. */
+					__( 'WordPress would change the name "%1$s" when saving it, so it would no longer match. This happens with repeated spaces, "<", and codes such as %%20. Rename it at your provider, or set it in code with %2$s.', 'pv-ms-sso' ),
+					(string) $typedName,
+					SamlSettings::SETTINGS_FILTER
+				);
+			}
+		}
+
+		return '';
 	}
 
 	/**

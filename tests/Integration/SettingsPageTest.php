@@ -197,6 +197,36 @@ final class SettingsPageTest extends WP_UnitTestCase {
 		];
 	}
 
+	/**
+	 * Sanitizing would turn these into the name of another, usually wider group.
+	 *
+	 * @dataProvider alteredNameProvider
+	 */
+	public function testANameThatCannotBeStoredUnchangedIsRefusedAndKeptAsTyped( string $typedName ): void {
+		$this->postSamlForm( [ 'saml_role_map' => [ [ 'group' => 'SEO', 'roles' => [ 'editor' ] ] ] ] );
+
+		$html = $this->postSamlForm( [ 'saml_role_map' => [ [ 'group' => ' ' . $typedName, 'roles' => [ 'administrator' ] ] ] ] );
+		self::assertStringContainsString( 'WordPress would change the name &quot;' . esc_html( $typedName ) . '&quot;', $html );
+		self::assertStringContainsString( 'name="saml_role_map[0][group]" value="' . esc_attr( $typedName ) . '"', $html );
+
+		$html = $this->postSamlForm( [ 'saml_role_attribute' => $typedName ] );
+		self::assertStringContainsString( 'WordPress would change the name &quot;' . esc_html( $typedName ) . '&quot;', $html );
+		self::assertStringContainsString( 'id="pv-ms-sso-saml-role-attribute" value="' . esc_attr( $typedName ) . '"', $html );
+
+		$stored = SamlSettings::forNetwork( get_current_network_id() );
+		self::assertSame( [ 'SEO' => [ 'editor' ] ], $stored['role_map'] );
+		self::assertSame( SamlSettings::DEFAULT_ROLE_ATTRIBUTE, $stored['role_attribute'] );
+	}
+
+	/** @return array<string, array{string}> */
+	public static function alteredNameProvider(): array {
+		return [
+			'angle brackets'  => [ 'Staff <Admins>' ],
+			'percent code'    => [ 'Staff %ab' ],
+			'repeated spaces' => [ 'Site  Admins' ],
+		];
+	}
+
 	public function testWarnsAboutMappedRolesTheIdentitySiteDoesNotRegister(): void {
 		SamlSettings::save( get_current_network_id(), [ 'role_map' => [ 'SEO' => [ 'editor', 'retired_role' ] ] ] );
 

@@ -52,8 +52,8 @@ final class RoleMapping {
 	 * Make the person's roles on the current (identity) site match the map.
 	 * Runs on every SAML sign-in, so access follows the identity provider.
 	 *
-	 * An empty map leaves role management to WordPress. Super admins are never
-	 * changed, so a wrong map cannot lock everyone out. Without a mapped group
+	 * An empty map leaves role management to WordPress. Super admins of this
+	 * network are never changed, so a wrong map cannot lock everyone out. Without a mapped group
 	 * the person is a Subscriber: keeping earlier roles would let someone who
 	 * left their last group stay an administrator.
 	 *
@@ -77,7 +77,7 @@ final class RoleMapping {
 				static fn ( string $roleName ): bool => $registeredRoles->is_role( $roleName )
 			)
 		);
-		if ( [] === $roles ) {
+		if ( [] === $roles && $registeredRoles->is_role( self::ROLE_WITHOUT_MAPPED_GROUP ) ) {
 			$roles = [ self::ROLE_WITHOUT_MAPPED_GROUP ];
 		}
 
@@ -85,8 +85,8 @@ final class RoleMapping {
 			return;
 		}
 
-		// set_role() removes every other role; add_role() then adds the rest in order.
-		$user->set_role( array_shift( $roles ) );
+		// set_role() removes every other role, or all for ''; add_role() then adds the rest in order.
+		$user->set_role( array_shift( $roles ) ?? '' );
 		foreach ( $roles as $additionalRole ) {
 			$user->add_role( $additionalRole );
 		}

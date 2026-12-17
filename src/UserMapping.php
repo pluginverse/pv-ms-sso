@@ -4,18 +4,16 @@ declare( strict_types=1 );
 
 namespace PV\MsSso;
 
-use function array_change_key_case;
 use function array_filter;
 use function array_map;
 use function array_values;
 use function get_user_by;
 use function sanitize_user;
 use function str_contains;
-use function strtolower;
+use function strcasecmp;
 use function username_exists;
 use function wp_generate_password;
 use function wp_insert_user;
-use const CASE_LOWER;
 
 /**
  * Maps a validated SAML assertion to a WordPress user (decision 0007):
@@ -124,16 +122,19 @@ final class UserMapping {
 
 	/**
 	 * All non-empty values of one attribute. Identity providers send names such
-	 * as "displayName" or "Email", so names match in any capitalization. An
-	 * exact match comes first.
+	 * as "displayName" or "Email", so names match in any capitalization. Values
+	 * under the exact name come first.
 	 *
 	 * @param array<string, array<int, string>> $attributes
 	 * @return list<string>
 	 */
 	public static function attributeValues( array $attributes, string $attributeName ): array {
-		$values = $attributes[ $attributeName ]
-			?? array_change_key_case( $attributes, CASE_LOWER )[ strtolower( $attributeName ) ]
-			?? [];
+		$values = $attributes[ $attributeName ] ?? [];
+		foreach ( $attributes as $sentName => $sentValues ) {
+			if ( $attributeName !== (string) $sentName && 0 === strcasecmp( $attributeName, (string) $sentName ) ) {
+				$values = [ ...$values, ...$sentValues ];
+			}
+		}
 
 		return array_values( array_filter( array_map( 'trim', $values ), static fn ( string $value ): bool => '' !== $value ) );
 	}
