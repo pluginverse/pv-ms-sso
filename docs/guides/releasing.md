@@ -56,7 +56,7 @@ The package is `pluginverse/pv-ms-sso`, type `wordpress-plugin`; a pushed tag is
 ```json
 {
     "repositories": [ { "type": "vcs", "url": "https://github.com/pluginverse/pv-ms-sso" } ],
-    "require": { "pluginverse/pv-ms-sso": "^0.3" }
+    "require": { "pluginverse/pv-ms-sso": "^0.5" }
 }
 ```
 

@@ -44,7 +44,7 @@ With Composer, add the repository and require a tagged version:
 
 ```sh
 composer config repositories.pv-ms-sso vcs https://github.com/pluginverse/pv-ms-sso
-composer require pluginverse/pv-ms-sso:^0.3
+composer require pluginverse/pv-ms-sso:^0.5
 ```
 
 Composer installs the SAML library into your project's `vendor/`; details and requirements are in [Releasing](docs/guides/releasing.md#composer). From a clone, run `composer install --no-dev` inside the plugin folder.

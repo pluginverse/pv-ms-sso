@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
 ### Added
 
 - Give people roles on the identity site from their identity-provider groups. Under **Network Admin → Settings → SSO → Roles from groups**, or with `role_attribute` and `role_map` in `pv_ms_sso/saml_settings`, list groups and the roles each one gives. Every SAML sign-in then replaces the person's roles with those of all their listed groups, or with Subscriber when none is listed. Super admins of the identity site's network are never changed, and without a list no roles change. While a list exists, a SAML sign-in lasts at most 12 hours on the identity site.

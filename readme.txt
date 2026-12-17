@@ -3,7 +3,7 @@ Tags: multisite, sso, single sign-on, saml, login
 Requires at least: 6.5
 Tested up to: 7.2
 Requires PHP: 8.2
-Stable tag: 0.4.0
+Stable tag: 0.5.0
 License: GPL-3.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -92,6 +92,32 @@ Yes. In the plugin that styles your login page or in a must-use plugin, add `add
 4. Roles from groups: each group at your provider gives one or more roles.
 
 == Changelog ==
+
+= 0.5.0 =
+Added:
+
+* Give people roles on the identity site from their identity-provider groups. Under **Network Admin → Settings → SSO → Roles from groups**, or with `role_attribute` and `role_map` in `pv_ms_sso/saml_settings`, list groups and the roles each one gives. Every SAML sign-in then replaces the person's roles with those of all their listed groups, or with Subscriber when none is listed. Super admins of the identity site's network are never changed, and without a list no roles change. While a list exists, a SAML sign-in lasts at most 12 hours on the identity site.
+* Pass the verified assertion's attributes to `pv_ms_sso/saml_login` as a third argument.
+
+Changed:
+
+* Create every account from a first SAML sign-in as a Subscriber. The role choice under **Network Admin → Settings → SSO** and the `default_role` key of `pv_ms_sso/saml_settings` are gone, and a previously saved role is ignored. Give higher roles through the group list, in wp-admin, or from code on `pv_ms_sso/saml_login`.
+
+Security:
+
+* Never give an account created on a first SAML sign-in the login name of a super admin. WordPress lists super admins by login name, and the list can hold a name that has no account. WP Multi Network puts `admin` on the list of every network it creates, so on an installation without an `admin` account, the first person to sign in as `admin@example.org` became a super admin of those networks. Such a name now gets a number, as names in use already did.
+* Refuse single sign-on to accounts that a super admin marked as spam. WordPress refuses their password, but a SAML sign-in or an open identity-site session still let them in. Sessions that are already open last until they expire.
+
+Fixed:
+
+* Admit super admins of every network. On installations with several networks, the identity site compared people with its own network's super admins, so super admins of another network were refused on their own sites, and its own super admins were sent to networks that then refused them. The destination network's list now decides.
+* Read SAML attribute names in any capitalization. `displayName`, `firstName`, and `lastName` were ignored, so new accounts were named after the email address, and a person identified only by an `Email` attribute was refused as unknown.
+* Accept SAML responses that repeat an attribute name, as some providers do once per group. They ended in a fatal error.
+* Return to the login screen with an error when a signed SAML response has no usable NameID. It ended in a fatal error.
+* Hide the SAML button on networks whose identity site cannot run SAML, because the network that owns the site uses another identity site or has single sign-on turned off. The button led back to a login form. The settings screen and `wp pv-ms-sso status` now give the reason.
+* Refuse network and site IDs that do not exist in `wp pv-ms-sso status` and `wp pv-ms-sso rotate-key`. They used the current network or site instead, and `rotate-key` replaced its key.
+* Refuse an archived, deleted, or spam site as identity site on the settings screen. It was saved, and the main site was used without saying so.
+* Use the settings and super admins of the site's own network during a sign-in, also when another plugin switched networks with WP Multi Network and did not switch back. The other network's settings and super admins applied until then.
 
 = 0.4.0 =
 Added:
