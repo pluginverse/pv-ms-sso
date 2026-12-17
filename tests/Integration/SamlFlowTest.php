@@ -13,6 +13,7 @@ use PV\MsSso\SamlSettings;
 use PV\MsSso\SessionCheck;
 use PV\MsSso\Settings;
 use PV\MsSso\TicketSigner;
+use PV\MsSso\TrustPolicy;
 use PV\MsSso\Tests\Support\SignedSamlResponse;
 use PV\MsSso\UserMapping;
 use OneLogin\Saml2\Utils as SamlUtils;
@@ -481,6 +482,35 @@ final class SamlFlowTest extends WP_UnitTestCase {
 		} finally {
 			remove_filter( SamlSettings::SETTINGS_FILTER, $samlFilter );
 		}
+	}
+
+	/**
+	 * WordPress lists super admins by login name, and a listed name may have no
+	 * account: WP Multi Network puts "admin" on the list of every new network.
+	 */
+	public function testANewAccountNeverGetsTheLoginNameOfASuperAdminOfAnyNetwork(): void {
+		$otherNetworkId = self::factory()->network->create( [ 'domain' => 'other-network.test', 'path' => '/' ] );
+		update_network_option( $otherNetworkId, 'site_admins', [ 'unclaimed.owner', 'unclaimed.owner-1' ] );
+
+		self::assertSame( [ 'subscriber' ], $this->rolesAfterSamlSignIn( 'Unclaimed.Owner@example.org' ) );
+
+		$newUser = get_user_by( 'email', 'Unclaimed.Owner@example.org' );
+		self::assertNotFalse( $newUser );
+		self::assertSame( 'unclaimed.owner-2', $newUser->user_login );
+		self::assertFalse( TrustPolicy::isSuperAdminOfNetwork( $newUser->ID, $otherNetworkId ) );
+	}
+
+	public function testANewAccountNeverGetsALoginNameFromTheSuperAdminOverride(): void {
+		$originalOverride = $GLOBALS['super_admins'] ?? null;
+		try {
+			$GLOBALS['super_admins'] = [ 'configured.owner' ];
+			$newUser                 = get_userdata( UserMapping::provisionUser( 'configured.owner@example.org', [] ) );
+		} finally {
+			$GLOBALS['super_admins'] = $originalOverride;
+		}
+
+		self::assertNotFalse( $newUser );
+		self::assertSame( 'configured.owner-1', $newUser->user_login );
 	}
 
 	public function testAcsLeavesTheRoleOfAnExistingAccountAlone(): void {

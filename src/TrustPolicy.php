@@ -5,13 +5,19 @@ declare( strict_types=1 );
 namespace PV\MsSso;
 
 use function apply_filters;
+use function array_filter;
+use function array_map;
+use function array_values;
 use function get_blog_details;
 use function get_current_blog_id;
+use function get_network;
 use function get_network_option;
+use function get_networks;
 use function get_userdata;
 use function in_array;
 use function is_array;
 use function is_user_member_of_blog;
+use function strtolower;
 use WP_Site;
 
 /**
@@ -67,10 +73,35 @@ final class TrustPolicy {
 			return false;
 		}
 
+		return in_array( $user->user_login, self::superAdminLogins( $networkId ), true );
+	}
+
+	/**
+	 * Whether any network lists this login name as a super admin. The name may
+	 * have no account: WP Multi Network puts "admin" on every new network's list.
+	 */
+	public static function isSuperAdminLogin( string $userLogin ): bool {
+		$networkIds = get_networks( [ 'fields' => 'ids' ] );
+		foreach ( is_array( $networkIds ) ? $networkIds : [] as $networkId ) {
+			if ( in_array( strtolower( $userLogin ), array_map( 'strtolower', self::superAdminLogins( (int) $networkId ) ), true ) ) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	/** @return list<string> */
+	private static function superAdminLogins( int $networkId ): array {
+		// Core reads the current network's options for 0, and nobody runs a deleted network.
+		if ( $networkId <= 0 || null === get_network( $networkId ) ) {
+			return [];
+		}
+
 		// 'admin' is core's own default for a network without a list.
 		$superAdminLogins = $GLOBALS['super_admins'] ?? get_network_option( $networkId, 'site_admins', [ 'admin' ] );
 
-		return is_array( $superAdminLogins ) && in_array( $user->user_login, $superAdminLogins, true );
+		return is_array( $superAdminLogins ) ? array_values( array_filter( $superAdminLogins, 'is_string' ) ) : [];
 	}
 
 	/**

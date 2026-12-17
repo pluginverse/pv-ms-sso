@@ -80,7 +80,8 @@ final class UserMapping {
 
 		$username = $baseUsername;
 		$suffix   = 1;
-		while ( username_exists( $username ) ) {
+		// Super admins are listed by login name, so an unused listed name is taken too.
+		while ( username_exists( $username ) || TrustPolicy::isSuperAdminLogin( $username ) ) {
 			$username = $baseUsername . '-' . $suffix;
 			$suffix++;
 		}

@@ -548,15 +548,22 @@ final class SettingsPageTest extends WP_UnitTestCase {
 
 	/** @param array<string, mixed> $extraFields */
 	private function postSamlForm( array $extraFields = [] ): string {
-		$_SERVER['REQUEST_METHOD'] = 'POST';
-		$_POST                     = array_merge(
-			[
-				'action'              => 'save_saml_settings',
-				'saml_idp_entity_id'  => self::POSTED_ENTITY,
-				'saml_auto_provision' => '1',
-			],
-			$extraFields
+		return $this->postForm(
+			array_merge(
+				[
+					'action'              => 'save_saml_settings',
+					'saml_idp_entity_id'  => self::POSTED_ENTITY,
+					'saml_auto_provision' => '1',
+				],
+				$extraFields
+			)
 		);
+	}
+
+	/** @param array<string, mixed> $fields */
+	private function postForm( array $fields ): string {
+		$_SERVER['REQUEST_METHOD'] = 'POST';
+		$_POST                     = $fields;
 		$_REQUEST                  = [ '_wpnonce' => wp_create_nonce( self::NONCE_ACTION ) ];
 
 		return $this->renderSettingsPage();

@@ -108,6 +108,28 @@ final class MembershipJourneyTest extends JourneyFixture {
 		}
 	}
 
+	public function testNobodyIsASuperAdminOfANetworkThatDoesNotExist(): void {
+		// Core falls back to the current network for 0, and to the login "admin" for an unknown network.
+		update_network_option( get_current_network_id(), 'site_admins', [ $this->login( 'Alex' ) ] );
+		$admin = get_user_by( 'login', 'admin' );
+		self::assertNotFalse( $admin );
+
+		self::assertFalse( TrustPolicy::isSuperAdminOfNetwork( $this->users['Alex'], 0 ) );
+		self::assertFalse( TrustPolicy::isSuperAdminOfNetwork( $admin->ID, 999999 ) );
+	}
+
+	public function testReservedLoginNamesCoverNetworksWithoutAList(): void {
+		$mountainNetworkId = (int) get_site( $this->sites['Ridgeview'] )->site_id;
+		update_network_option( get_current_network_id(), 'site_admins', [ $this->login( 'Alex' ) ] );
+		update_network_option( $mountainNetworkId, 'site_admins', [ $this->login( 'Morgan' ) ] );
+		self::assertTrue( TrustPolicy::isSuperAdminLogin( strtoupper( $this->login( 'Morgan' ) ) ) );
+		self::assertFalse( TrustPolicy::isSuperAdminLogin( 'admin' ) );
+
+		delete_network_option( $mountainNetworkId, 'site_admins' );
+		self::assertTrue( TrustPolicy::isSuperAdminLogin( 'admin' ) );
+		self::assertFalse( TrustPolicy::isSuperAdminLogin( $this->login( 'Riley' ) ) );
+	}
+
 	private function login( string $person ): string {
 		return get_userdata( $this->users[ $person ] )->user_login;
 	}

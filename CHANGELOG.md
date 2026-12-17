@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Create every account from a first SAML sign-in as a Subscriber. The role choice under **Network Admin → Settings → SSO** and the `default_role` key of `pv_ms_sso/saml_settings` are gone, and a previously saved role is ignored. Give higher roles through the group list, in wp-admin, or from code on `pv_ms_sso/saml_login`.
 
+### Security
+
+- Never give an account created on a first SAML sign-in the login name of a super admin. WordPress lists super admins by login name, and the list can hold a name that has no account. WP Multi Network puts `admin` on the list of every network it creates, so on an installation without an `admin` account, the first person to sign in as `admin@example.org` became a super admin of those networks. Such a name now gets a number, as names in use already did.
+
 ### Fixed
 
 - Admit super admins of every network. On installations with several networks, the identity site compared people with its own network's super admins, so super admins of another network were refused on their own sites, and its own super admins were sent to networks that then refused them. The destination network's list now decides.
