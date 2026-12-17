@@ -17,13 +17,13 @@ The objection is sound apart from the review. One role for everyone cannot tell 
 
 ## Options considered
 
-1. **Always Subscriber**: remove the setting. Least code, and nobody gains access by signing in. Until roles can come from the identity provider, higher roles are granted by hand or by the site's own code.
+1. **Always Subscriber**: remove the setting. Least code, and nobody gains access by signing in. Higher roles come from mapped identity-provider groups ([decision 0021](0021-map-identity-provider-groups-to-roles.md)), by hand, or from the site's own code.
 2. **Keep the setting without privileged roles**: needs a definition of "privileged" that holds for roles other plugins register, and WordPress has none. A role with one dangerous capability would slip through.
-3. **Map identity-provider groups to roles now**: the right long-term answer, because each person gets the access the organization assigned. It is a larger change that deserves its own review, and it would hold up this correction.
+3. **Map identity-provider groups to roles and keep the setting as the fallback**: a person without a mapped group would still get whatever role the setting names, which is the objection again.
 
 ## Decision
 
-We will create every account as a Subscriber and remove the `default_role` setting, its field, and its `pv_ms_sso/saml_settings` key, because an account's first sign-in must not grant access that nobody assigned to that person.
+We will create every account as a Subscriber and remove the `default_role` setting, its field, and its `pv_ms_sso/saml_settings` key, because an account's first sign-in must not grant access that nobody assigned to that person. Decision 0021 adds the assignment: a role for a group the organization put the person in.
 
 This amends [decision 0007](0007-map-saml-users-by-email-provision-on-opt-in.md), which applied a configurable `default_role`. The rest of 0007 stands: exact email match first, and account creation only when a network opts in.
 
@@ -31,11 +31,11 @@ This amends [decision 0007](0007-map-saml-users-by-email-provision-on-opt-in.md)
 
 - A role stored by 0.4.0 or earlier is ignored, and disappears the next time the SAML settings are saved. Accounts that already exist keep their roles.
 - Code that returns `default_role` from `pv_ms_sso/saml_settings` gets the existing unknown-key notice, and the value has no effect.
-- A network that relied on a higher role for new accounts grants it in wp-admin, or from code on the `pv_ms_sso/saml_login` action, which fires on the identity site before the visitor continues.
+- A network that relied on a higher role for new accounts maps a group to it, grants it in wp-admin, or from code on the `pv_ms_sso/saml_login` action, which fires on the identity site before the visitor continues.
 
 ## Revisit when
 
-Identity-provider groups can be mapped to roles. That change replaces "always Subscriber" with "Subscriber unless the identity provider names a mapped group".
+Networks without groups in their identity provider report that granting roles by hand does not scale.
 
 ## Links
 

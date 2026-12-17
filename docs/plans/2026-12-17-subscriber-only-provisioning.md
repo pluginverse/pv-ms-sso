@@ -27,7 +27,7 @@ Success: no first sign-in grants more than Subscriber, and the attributes the sp
 
 ## Non-goals
 
-- Mapping identity-provider groups to roles. It gets its own plan after the directory review.
+- Mapping identity-provider groups to roles. It has [its own plan](2026-12-17-saml-group-role-mapping.md).
 - Changing the roles of existing accounts.
 - Reading attribute names the spec does not list, such as Microsoft Entra ID's claim URIs.
 
@@ -73,4 +73,4 @@ Tests: `tests/Integration/SamlFlowTest.php` for accounts, roles, and attribute n
 
 ## Deferred
 
-- Group-to-role mapping, and updating roles at each sign-in.
+- Nothing.
