@@ -394,10 +394,11 @@ final class SettingsPage {
 			? absint( wp_unslash( $_POST['idp_blog_id'] ) )
 			: 0;
 
-		if ( 'designated' === $idpSource && ( 0 === $idpBlogId || ! get_blog_details( $idpBlogId ) instanceof WP_Site ) ) {
+		// A site that cannot be used resolves to the main site instead of itself.
+		if ( 'designated' === $idpSource && ( 0 === $idpBlogId || Settings::resolveIdpBlogIdFromConfigured( $networkId, $idpBlogId ) !== $idpBlogId ) ) {
 			return [
 				'type'    => 'error',
-				'message' => __( 'The designated identity site ID does not exist. Settings were not saved.', 'pv-ms-sso' ),
+				'message' => __( 'The designated identity site does not exist, or is archived, deleted, or marked as spam. Settings were not saved.', 'pv-ms-sso' ),
 			];
 		}
 

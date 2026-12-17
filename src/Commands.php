@@ -10,6 +10,7 @@ use function get_blog_option;
 use function get_current_network_id;
 use function get_site_url;
 use function implode;
+use function is_numeric;
 use function is_string;
 use function rest_url;
 use function restore_current_blog;
@@ -44,9 +45,10 @@ final class Commands {
 	 * @param array<string, string> $assocArgs flags
 	 */
 	public function status( array $args, array $assocArgs ): void {
-		$networkId = isset( $assocArgs['network_id'] ) && is_numeric( $assocArgs['network_id'] )
-			? (int) $assocArgs['network_id']
-			: get_current_network_id();
+		$networkId = self::idFromFlag( $assocArgs, 'network_id' ) ?? get_current_network_id();
+		if ( $networkId <= 0 ) {
+			WP_CLI::error( 'This network does not exist.' );
+		}
 
 		$resolvedSettings   = Settings::resolveForNetwork( $networkId );
 		$settings           = $resolvedSettings['settings'];
@@ -65,7 +67,11 @@ final class Commands {
 			return;
 		}
 
-		$idpBlogId      = Settings::resolveIdpBlogIdFromConfigured( $networkId, $settings['idp_blog_id'] );
+		$idpBlogId = Settings::resolveIdpBlogIdFromConfigured( $networkId, $settings['idp_blog_id'] );
+		if ( ! self::siteExists( $idpBlogId ) ) {
+			WP_CLI::error( sprintf( 'Network %d does not exist, or has no main site.', $networkId ) );
+		}
+
 		$rawIdpSiteUrl  = get_blog_option( $idpBlogId, 'siteurl', '' );
 		$idpScheme      = is_string( $rawIdpSiteUrl ) ? wp_parse_url( $rawIdpSiteUrl, PHP_URL_SCHEME ) : null;
 		$idpSiteUrl     = get_site_url( $idpBlogId );
@@ -178,15 +184,18 @@ final class Commands {
 	 * @param array<string, string> $assocArgs flags
 	 */
 	public function rotate_key( array $args, array $assocArgs ): void {
-		if ( isset( $assocArgs['idp_blog_id'] ) && is_numeric( $assocArgs['idp_blog_id'] ) ) {
-			$idpBlogId = (int) $assocArgs['idp_blog_id'];
-		} else {
+		$idpBlogId = self::idFromFlag( $assocArgs, 'idp_blog_id' );
+		if ( null === $idpBlogId ) {
 			$currentNetworkId = get_current_network_id();
 			$resolvedSettings = Settings::resolveForNetwork( $currentNetworkId );
 			if ( Settings::SOURCE_INVALID_FILTER === $resolvedSettings['source'] ) {
 				WP_CLI::error( 'pv_ms_sso/settings returned an invalid value; pass --idp_blog_id=<id> explicitly or fix the filter first.' );
 			}
 			$idpBlogId = Settings::resolveIdpBlogIdFromConfigured( $currentNetworkId, $resolvedSettings['settings']['idp_blog_id'] );
+		}
+
+		if ( ! self::siteExists( $idpBlogId ) ) {
+			WP_CLI::error( 'This site does not exist.' );
 		}
 
 		$keySource = KeyStore::configuredKeySource( $idpBlogId );
@@ -204,5 +213,22 @@ final class Commands {
 		$newKeyFingerprint = KeyStore::fingerprint( $newKey );
 
 		WP_CLI::success( sprintf( 'Rotated the signing key for blog %d. New fingerprint: %s', $idpBlogId, $newKeyFingerprint ) );
+	}
+
+	/**
+	 * @param array<string, string> $assocArgs
+	 * @return int|null null when the flag is absent, 0 when its value is not a number
+	 */
+	private static function idFromFlag( array $assocArgs, string $flagName ): ?int {
+		if ( ! isset( $assocArgs[ $flagName ] ) ) {
+			return null;
+		}
+
+		return is_numeric( $assocArgs[ $flagName ] ) ? (int) $assocArgs[ $flagName ] : 0;
+	}
+
+	/** Core reads 0 as the current site, which the caller did not name. */
+	private static function siteExists( int $blogId ): bool {
+		return $blogId > 0 && get_blog_details( $blogId ) instanceof WP_Site;
 	}
 }

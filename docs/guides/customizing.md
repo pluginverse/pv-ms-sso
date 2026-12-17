@@ -55,7 +55,7 @@ Enterprise and version-controlled installs can provide network SSO settings, SAM
 - Return `null` only when you intentionally want that network or identity site to fall back to stored settings (useful on multi-network installs where only some networks are configured in code).
 - Any other non-null return (such as `false` or `''` on a secret-vault error) emits `_doing_it_wrong()` and **fails closed** with zero database reads or writes.
 
-When `pv_ms_sso/settings` returns a non-null value for the current network, the entire **Network Admin → Settings → SSO** screen is hidden for that network. If that network also uses SAML, configure SAML via `pv_ms_sso/saml_settings` as well; if its signing key still lives in the database, rotate it with `wp pv-ms-sso rotate-key` (or move the key to `pv_ms_sso/signing_key` / `PV_MS_SSO_KEY`). Use `wp pv-ms-sso status` to inspect active settings, sources, key fingerprints, warnings, and SAML SP metadata / ACS URLs.
+When `pv_ms_sso/settings` returns an array for the current network, the entire **Network Admin → Settings → SSO** screen is hidden for that network. After any other non-null return the screen stays, without forms, to show the error. If that network also uses SAML, configure SAML via `pv_ms_sso/saml_settings` as well; if its signing key still lives in the database, rotate it with `wp pv-ms-sso rotate-key` (or move the key to `pv_ms_sso/signing_key` / `PV_MS_SSO_KEY`). Use `wp pv-ms-sso status` to inspect active settings, sources, key fingerprints, warnings, and SAML SP metadata / ACS URLs.
 
 ```php
 add_filter( 'pv_ms_sso/settings', static function ( $settings, int $networkId ) {

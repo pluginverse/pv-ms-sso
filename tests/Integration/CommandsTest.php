@@ -195,6 +195,36 @@ final class CommandsTest extends WP_UnitTestCase {
 		}
 	}
 
+	/**
+	 * Core treats 0 as "the current one", so a wrong ID must not report on, or
+	 * rotate the key of, the current network and site.
+	 *
+	 * @dataProvider unknownIdProvider
+	 */
+	public function testUnknownNetworksAndSitesAreRefused( string $unknownId ): void {
+		$mainSiteId = get_main_site_id( get_current_network_id() );
+		$keyBefore  = KeyStore::getForBlog( $mainSiteId );
+
+		foreach ( [ [ 'status', 'network_id' ], [ 'rotate_key', 'idp_blog_id' ] ] as [ $command, $flag ] ) {
+			$errorMessage = '';
+			try {
+				( new Commands() )->$command( [], [ $flag => $unknownId ] );
+			} catch ( RuntimeException $exception ) {
+				$errorMessage = $exception->getMessage();
+			}
+			self::assertStringContainsString( 'does not exist', $errorMessage );
+		}
+
+		self::assertSame( [], WP_CLI::$logs );
+		self::assertSame( [], WP_CLI::$successes );
+		self::assertSame( $keyBefore, KeyStore::getForBlog( $mainSiteId ) );
+	}
+
+	/** @return array<string, array{string}> */
+	public static function unknownIdProvider(): array {
+		return [ 'zero' => [ '0' ], 'negative' => [ '-1' ], 'unused' => [ '999999' ], 'not a number' => [ 'abc' ] ];
+	}
+
 	public function testStatusWarnsWhenTheIdentitySiteOfAnotherNetworkCannotRunSaml(): void {
 		$clientNetworkId = self::factory()->network->create( [ 'domain' => 'cli-client.test', 'path' => '/' ] );
 		$otherSiteId     = self::factory()->blog->create( [ 'path' => '/cli-not-identity/' ] );

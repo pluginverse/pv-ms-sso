@@ -227,6 +227,22 @@ final class SettingsPageTest extends WP_UnitTestCase {
 		];
 	}
 
+	/** @dataProvider unusableSiteFlagProvider */
+	public function testAnUnusableSiteIsRefusedAsIdentitySite( string $siteFlag ): void {
+		$unusableBlogId = self::factory()->blog->create( [ 'path' => '/unusable-identity/' ] );
+		update_blog_status( $unusableBlogId, $siteFlag, '1' );
+
+		$html = $this->postForm( [ 'action' => 'save_settings', 'enabled' => '1', 'idp_source' => 'designated', 'idp_blog_id' => (string) $unusableBlogId, 'scope' => Settings::SCOPE_NETWORK_USERS ] );
+
+		self::assertStringContainsString( 'does not exist, or is archived, deleted, or marked as spam', $html );
+		self::assertSame( $this->identityBlogId, Settings::forNetwork( get_current_network_id() )['idp_blog_id'] );
+	}
+
+	/** @return array<string, array{string}> */
+	public static function unusableSiteFlagProvider(): array {
+		return [ 'archived' => [ 'archived' ], 'deleted' => [ 'deleted' ], 'spam' => [ 'spam' ] ];
+	}
+
 	public function testSaysWhenTheIdentitySiteOfAnotherNetworkCannotRunSaml(): void {
 		$otherNetworkId = self::factory()->network->create( [ 'domain' => 'saml-elsewhere.test', 'path' => '/' ] );
 		$otherMainSite  = self::factory()->blog->create( [ 'domain' => 'saml-elsewhere.test', 'path' => '/', 'site_id' => $otherNetworkId ] );

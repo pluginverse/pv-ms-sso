@@ -1,7 +1,7 @@
 ---
 title: "Plan: Fix what the 0.5.0 reviews found"
 description: Close the gaps two independent reviews found in provisioning, group mapping, and support for several networks before 0.5.0 is released.
-status: in-progress
+status: done
 date: 2026-12-17
 size: bounded
 specs: ["saml-sso", "single-sign-on"]

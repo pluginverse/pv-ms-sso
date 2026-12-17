@@ -27,6 +27,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Accept SAML responses that repeat an attribute name, as some providers do once per group. They ended in a fatal error.
 - Return to the login screen with an error when a signed SAML response has no usable NameID. It ended in a fatal error.
 - Hide the SAML button on networks whose identity site cannot run SAML, because the network that owns the site uses another identity site or has single sign-on turned off. The button led back to a login form. The settings screen and `wp pv-ms-sso status` now give the reason.
+- Refuse network and site IDs that do not exist in `wp pv-ms-sso status` and `wp pv-ms-sso rotate-key`. They used the current network or site instead, and `rotate-key` replaced its key.
+- Refuse an archived, deleted, or spam site as identity site on the settings screen. It was saved, and the main site was used without saying so.
 
 ## [0.4.0] - 2026-12-13
 
